@@ -307,4 +307,7 @@ test("everyone who can open a collection can export it, with the newest versions
   const request = (await outsider.tree())[0].requests[0];
   expect((await outsider.call("get", `/requests/${request.id}`)).body.content).toEqual({ ...content, method: "PUT" });
   expect((await outsider.call("get", `/collections/${shared}/export`)).status).toBe(404);
+  const openApi = await viewer.call("get", `/collections/${shared}/export/openapi`);
+  expect(openApi.body).toMatchObject({ file: { openapi: "3.0.3", info: { title: expect.any(String) } }, warnings: expect.any(Array) });
+  expect((await outsider.call("get", `/collections/${shared}/export/openapi`)).status).toBe(404);
 });

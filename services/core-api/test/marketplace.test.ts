@@ -121,6 +121,9 @@ test("typed credentials do not leave with a published collection", async () => {
   const seen = await outsider.call("get", `/marketplace/requests/${id}`);
   expect(seen.body.content).toMatchObject({ auth: { type: "bearer", token: "" }, headers: [row("X-Api-Key", ""), row("X-A", "1")] });
 
+  const openApi = await outsider.call("get", `/collections/${shared}/export/openapi`);
+  expect(openApi.body.file.openapi).toBe("3.0.3");
+  expect(openApi.text).not.toContain("s3cret-token");
   const file = await outsider.call("get", `/collections/${shared}/export`);
   expect(file.status).toBe(200);
   expect(file.text).not.toContain("s3cret");

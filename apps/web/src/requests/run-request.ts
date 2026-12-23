@@ -43,7 +43,7 @@ export function fromRunRequest({ method, url, headers, auth, body, grpc }: Histo
   }
 }
 
-function activeRows(rows: Param[]) {
+export function activeRows(rows: Param[]) {
   return rows.filter((r) => r.enabled && r.key).map(({ key, value }) => ({ key, value }));
 }
 

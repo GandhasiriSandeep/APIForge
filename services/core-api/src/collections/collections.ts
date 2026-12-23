@@ -11,7 +11,6 @@ import type { User } from "../users/users.js";
 import { MAX_FOLDER_DEPTH } from "./limits.js";
 import { parseImport } from "./import-file.js";
 import type { ImportedFolder } from "./imported.js";
-import { toPostman } from "./postman-export.js";
 import { CONTENT_COLUMNS, fromColumns, requestContent, toColumns, type RequestContent } from "./content.js";
 
 const name = z.string().trim().min(1).max(255);
@@ -317,8 +316,8 @@ export function createCollections(pool: Pool, environments: Environments, listen
 
     requireAdmin: (user: User, id: number) => access(pool, user, id, "admin"),
 
-    /** The newest version of everything, as a file for Postman. */
-    async exportFile(user: User, id: number) {
+    /** The newest version of everything, for one of the export formats. */
+    async exportFile<T>(user: User, id: number, toFile: (collection: Omit<ImportedFolder, "name"> & { name: string; description: string | null }) => T) {
       const { name, clean } = await requireCopyable(user, id);
       const [[[row]], [folders], [requests]] = await Promise.all([
         pool.execute<RowDataPacket[]>("SELECT description FROM collections WHERE id = ?", [id]),
@@ -337,7 +336,7 @@ export function createCollections(pool: Pool, environments: Environments, listen
         requests: (requestsIn.get(folderId) ?? []).map((r) => ({ name: r.name, content: clean(fromColumns(r)) })),
       });
       await audit(pool, user, { action: "collection.exported", entityType: "collection", entityId: id });
-      return toPostman({ name, description: row?.description ?? null, ...contents(null) });
+      return toFile({ name, description: row?.description ?? null, ...contents(null) });
     },
 
     /** A copy of the newest version of everything. Later changes on either side stay there. */

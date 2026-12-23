@@ -25,7 +25,7 @@ export function parseOpenApi(file: Json): ImportedCollection {
   if (!isObject(file.paths) && file.paths !== undefined) throw new ApiError(400, "invalid_file", "This OpenAPI file has no valid list of paths.");
   const { warn, warnings } = createWarnings();
   const info = asObject(file.info);
-  const variables = new Map<string, Variable>([["baseUrl", { key: "baseUrl", value: readBaseUrl(file, warn), isSecret: false }]]);
+  const variables = new Map<string, Variable>(readBaseUrl(file, warn).map((v) => [v.key, v]));
   const folders = new Map<string, ImportedFolder>();
   for (const tag of asList(file.tags)) folderFor(nameOf(asObject(tag).name));
   const requests: ImportedFolder["requests"] = [];
@@ -84,7 +84,6 @@ function readOperation({ file, path, method, pathItem, operation, variables, war
   const valueOf = (p: Json) => toText(exampleOf(p, resolve) ?? sample.given(p.schema ?? p));
   const toRow = (p: Json): Row => ({ key: p.name as string, value: valueOf(p), enabled: p.required === true });
 
-  const params = place("query").map(toRow);
   // OpenAPI says to ignore these three: they are described elsewhere.
   const headers = place("header").filter((p) => !/^(accept|content-type|authorization)$/i.test(p.name as string)).map(toRow);
   if (place("cookie").some((p) => p.required === true)) warn("Cookie parameters were left out");
@@ -94,6 +93,9 @@ function readOperation({ file, path, method, pathItem, operation, variables, war
     const value = parameter ? valueOf(parameter) : "";
     return value ? encodeURIComponent(value) : `{{${key}}}`;
   });
+  // In a URL these have a meaning of their own.
+  const encodeQuery = (text: string) => text.replace(/[&#+%]/g, encodeURIComponent);
+  const params = place("query").map(toRow).map((p) => ({ ...p, key: encodeQuery(p.key), value: encodeQuery(p.value) }));
   const query = params
     .filter((p) => p.enabled)
     .map((p) => (p.value ? `${p.key}=${p.value}` : p.key))
@@ -214,7 +216,8 @@ function readAuth(file: Json, operation: Json, resolve: Resolve, variables: Map<
   }
 }
 
-function readBaseUrl(file: Json, warn: Warn) {
+/** The variable baseUrl, and those that its value needs. */
+function readBaseUrl(file: Json, warn: Warn): Variable[] {
   let url = "";
   if (file.swagger !== undefined) {
     const schemes = asList(file.schemes);
@@ -231,8 +234,16 @@ function readBaseUrl(file: Json, warn: Warn) {
     if (urls.length > 1) warn(`This API runs in several places. baseUrl is set to the first. The others are ${urls.slice(1).join(", ")}`);
   }
   url = url.replace(/\/+$/, "");
+  if (url === "{baseUrl}") url = "";
+  // Parts without a default become variables of their own.
+  const parts: string[] = [];
+  url = url.replace(/\{([^{}]+)\}/g, (_match, name: string) => {
+    const key = name.replace(/[^\w.-]/g, "_");
+    parts.push(key);
+    return `{{${key}}}`;
+  });
   if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) warn("The file does not give the full address of the API. Set baseUrl in the new environment");
-  return url;
+  return [{ key: "baseUrl", value: url, isSecret: false }, ...parts.map((key) => ({ key, value: "", isSecret: false }))];
 }
 
 function createResolver(file: Json, warn: (message: string) => void): Resolve {

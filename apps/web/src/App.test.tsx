@@ -752,6 +752,24 @@ test("a viewer downloads a collection as a Postman file", async () => {
   expect(JSON.parse(await saved!.blob.text())).toEqual(file);
 });
 
+test("the OpenAPI download says what has no place in the file", async () => {
+  const file = { openapi: "3.0.3" };
+  await openEditor({
+    "/api/v1/collections": { body: [collection({ name: "Orders" })] },
+    "/api/v1/collections/3/export/openapi": { body: { file, warnings: [{ message: "Left out, because there is no URL", requests: ["Draft"] }] } },
+  });
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+  let name = "";
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    name = this.download;
+  });
+  await userEvent.click(await screen.findByRole("link", { name: "Manage Orders" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Download OpenAPI file" }));
+  expect((await screen.findByText(/there is no URL/)).textContent).toContain("Draft");
+  expect(name).toBe("Orders.openapi.json");
+  click.mockRestore();
+});
+
 const listing = { id: 40, name: "Billing", description: "Invoices and refunds", owner: "Finance", requestCount: 1 };
 
 test("a person finds a published collection, opens a request from it and forks it", async () => {
@@ -994,4 +1012,23 @@ test("a lost connection comes back, but not after the session ended", async () =
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("a request can be copied as a cURL command", async () => {
+  await openEditor({ "/api/v1/environments": { body: [mine] } });
+  const user = userEvent.setup();
+  await user.selectOptions(await screen.findByLabelText("Personal environment"), "Mine");
+  await user.clear(screen.getByLabelText("Request URL"));
+  await user.click(screen.getByLabelText("Request URL"));
+  await user.paste("https://{{host}}/{{token}}");
+  await user.click(screen.getByRole("button", { name: "Copy as cURL" }));
+  expect(await screen.findByText("Copied. Fill in {{token}} yourself before you run it.")).toBeTruthy();
+  expect(await navigator.clipboard.readText()).toBe("curl --location --globoff 'https://x.test/{{token}}'");
+
+  // Browsers only allow copying on a secure page.
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no"));
+  await user.click(screen.getByRole("button", { name: "Copy as cURL" }));
+  expect((await screen.findByLabelText<HTMLTextAreaElement>("cURL command")).value).toContain("curl --location");
+  await user.selectOptions(screen.getByLabelText("Method"), "GRPC");
+  expect(screen.queryByRole("button", { name: "Copy as cURL" })).toBeNull();
 });

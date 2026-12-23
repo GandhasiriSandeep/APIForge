@@ -4,6 +4,7 @@ import { environmentsKey } from "../environments/use-environments";
 import { api, type ImportResult } from "../lib/api";
 import { OwnerSelect, toTeamId } from "./OwnerSelect";
 import { collectionsKey } from "./use-collections";
+import { WarningList } from "./WarningList";
 
 export function ImportForm({ token }: { token: string }) {
   const [owner, setOwner] = useState("personal");
@@ -51,18 +52,7 @@ function Result({ result, onDismiss }: { result: ImportResult; onDismiss: () => 
           Its variables are in the new environment <strong>{result.environmentName}</strong>. Choose it before you send.
         </p>
       )}
-      {result.warnings.length > 0 && (
-        <>
-          <p className="warning">Check these:</p>
-          <ul>
-            {result.warnings.map((w) => (
-              <li key={w.message}>
-                {w.message}.{w.requests.length > 0 && <span className="muted"> {w.requests.join(", ")}</span>}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <WarningList warnings={result.warnings} />
       <button type="button" className="button" onClick={onDismiss}>
         Dismiss
       </button>

@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
-import { api, type Collection } from "../lib/api";
+import { WarningList } from "./WarningList";
+import { api, type Collection, type FileWarning } from "../lib/api";
 
 type Props = {
   token: string;
@@ -10,19 +11,33 @@ type Props = {
 
 export function ExportSection({ token, collection, fromMarketplace = false }: Props) {
   const download = useMutation({
-    mutationFn: async () => save(await api.exportCollection(token, collection.id), `${fileName(collection.name)}.postman_collection.json`),
+    mutationFn: async (format: "postman" | "openapi"): Promise<FileWarning[]> => {
+      if (format === "postman") {
+        save(await api.exportCollection(token, collection.id), `${fileName(collection.name)}.postman_collection.json`);
+        return [];
+      }
+      const { file, warnings } = await api.exportOpenApi(token, collection.id);
+      save(file, `${fileName(collection.name)}.openapi.json`);
+      return warnings;
+    },
   });
   return (
     <>
       <h2>Export</h2>
       <p className="muted">
-        Downloads the newest version of every request as a Postman v2.1 file. Environments are not in it.
-        {!fromMarketplace && " Credentials typed into a request are, so check before you pass it on."}
-        {collection.requests.some((r) => r.method === "GRPC") && " Its gRPC requests are left out, because the format has no place for them."}
+        Downloads the newest version of every request, as a Postman v2.1 collection or as an OpenAPI 3.0 description of the API. Environments are not in either.
+        {!fromMarketplace && " Credentials typed into a request are in the Postman file. The OpenAPI file leaves out those under Auth and in headers, but not those in a URL or body. Check before you pass either on."}
+        {collection.requests.some((r) => r.method === "GRPC") && " Its gRPC requests are left out, because the formats have no place for them."}
       </p>
-      <button className="button" disabled={download.isPending} onClick={() => download.mutate()}>
-        Download Postman file
-      </button>
+      <div className="button-row">
+        <button className="button" disabled={download.isPending} onClick={() => download.mutate("postman")}>
+          Download Postman file
+        </button>
+        <button className="button" disabled={download.isPending} onClick={() => download.mutate("openapi")}>
+          Download OpenAPI file
+        </button>
+      </div>
+      {download.data && <WarningList warnings={download.data} />}
       {download.isError && <p role="alert">{download.error.message}</p>}
     </>
   );

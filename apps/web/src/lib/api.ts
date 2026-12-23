@@ -151,6 +151,7 @@ export type Collection = {
 export type Listing = { id: number; name: string; description: string | null; /** A team or a person. */ owner: string };
 export type ListingDetails = Listing & Pick<Collection, "folders" | "requests">;
 export type Publication = { isPublic: boolean; description: string | null };
+export type FileWarning = { message: string; requests: string[] };
 export type ImportResult = {
   id: number;
   name: string;
@@ -159,7 +160,7 @@ export type ImportResult = {
   /** The environment made for the collection's variables, if it had any. */
   environmentName: string | null;
   /** What could not be brought over, and the requests it concerns. */
-  warnings: { message: string; requests: string[] }[];
+  warnings: FileWarning[];
 };
 export type SavedRequest = {
   id: number;
@@ -270,6 +271,7 @@ export const api = {
     call<{ id: number }>(`/collections/${id}/fork`, { token, body: { name, teamId } }),
   /** A file for Postman. */
   exportCollection: (token: string, id: number) => call<object>(`/collections/${id}/export`, { token }),
+  exportOpenApi: (token: string, id: number) => call<{ file: object; warnings: FileWarning[] }>(`/collections/${id}/export/openapi`, { token }),
   permissions: (token: string, id: number) => call<Permission[]>(`/collections/${id}/permissions`, { token }),
   /** Also changes the permission of someone who already has one. */
   grantPermission: (token: string, id: number, body: NewPermission) => call<Permission[]>(`/collections/${id}/permissions`, { token, body }),

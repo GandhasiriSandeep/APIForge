@@ -103,9 +103,12 @@ Requests are stored as typed, so a token typed under Auth is visible to everyone
 - **Postman**, exported as v2.0 or v2.1: folders, requests, auth and variables. Scripts, OAuth and other unsupported auth are left out, and files have to be chosen again.
 - **OpenAPI 3.0 and 3.1, and Swagger 2.0**, as JSON or YAML: each operation becomes a request in a folder for its first tag, with example values from the file. The address of the API becomes the variable `baseUrl`, and auth uses empty variables to fill in. References to other files are not followed.
 
-"Export" on the page of a collection downloads it as a Postman v2.1 file with the newest version of every request. Everyone who can open the collection can do this. Environments, files and gRPC requests are not in it, but credentials typed into a request are.
+"Export" on the page of a collection downloads the newest version of every request. Everyone who can open the collection can do this. Environments, files and gRPC requests are not in either format.
 
-To open a cURL command as a request, paste it into the URL field.
+- **Postman v2.1**: everything else, including credentials typed into a request.
+- **OpenAPI 3.0**, as JSON: folders become tags, `{{variables}}` in a path become parameters, and what was typed becomes the examples. Schemas are guessed from the JSON in a request, and responses are not described. Credentials typed under Auth or in headers are left out; anything else in a URL or body is shown. OpenAPI can describe a path and method only once, so further requests to the same one are left out and listed after the download.
+
+To open a cURL command as a request, paste it into the URL field. "Copy as cURL" does the reverse, for Unix shells (on Windows, use Git Bash or WSL). Variables are filled in, except secret ones, which stay as `{{name}}`.
 
 ## Marketplace
 

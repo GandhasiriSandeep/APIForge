@@ -2,7 +2,9 @@ import { Router } from "express";
 import { z } from "zod";
 import { importedFile, named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
 import { publication, search, type Marketplace } from "./marketplace.js";
+import { toOpenApi } from "./openapi-export.js";
 import { newPermission, type Permissions } from "./permissions.js";
+import { toPostman } from "./postman-export.js";
 import { newComment, type Versions } from "./versions.js";
 
 const id = z.coerce.number().int();
@@ -28,7 +30,10 @@ export function collectionRoutes(collections: Collections, versions: Versions, p
   });
 
   router.get("/collections/:id/export", async (req, res) => {
-    res.json(await collections.exportFile(res.locals.user, id.parse(req.params.id)));
+    res.json(await collections.exportFile(res.locals.user, id.parse(req.params.id), toPostman));
+  });
+  router.get("/collections/:id/export/openapi", async (req, res) => {
+    res.json(await collections.exportFile(res.locals.user, id.parse(req.params.id), toOpenApi));
   });
   router.post("/collections/:id/fork", async (req, res) => {
     res.status(201).json(await collections.fork(res.locals.user, id.parse(req.params.id), newCollection.parse(req.body)));

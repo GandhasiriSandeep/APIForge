@@ -10,6 +10,7 @@ import type { ActiveEnvironments, Environment } from "../lib/api";
 import { ResponseView } from "../response/ResponseView";
 import { AuthPane } from "./AuthPane";
 import { BodyPane } from "./BodyPane";
+import { CopyCurl } from "./CopyCurl";
 import { GrpcPane } from "./GrpcPane";
 import { isCurl, parseCurl } from "./curl";
 import { ParamTable } from "./ParamTable";
@@ -165,6 +166,7 @@ export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatc
             onClose={() => setSavingId(null)}
           />
         )}
+        {!isGrpc && <CopyCurl draft={request} environments={environments} active={active} />}
       </div>
       <VariablesUsed draft={request} environments={environments} active={active} />
 

@@ -113,6 +113,10 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 .save-area { padding: 0 12px; }
 .save-area > p { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .save-area > p strong { color: var(--text); }
+.copy-curl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-bottom: 8px; font-size: 13px; }
+.copy-curl .link:disabled { opacity: 0.5; }
+.copy-curl span { color: var(--muted); }
+.copy-curl textarea { width: 100%; font: 13px/1.5 var(--mono); }
 .changed, .warning { color: light-dark(#97600a, #f0bd62); }
 .save-form { margin-bottom: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-side); }
 .save-form .fields input:not([type="checkbox"]) { font-family: inherit; }
@@ -229,3 +233,4 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
   .versions-body { grid-template-columns: minmax(0, 1fr); }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
 }
+.button-row { display: flex; flex-wrap: wrap; gap: 8px; }
