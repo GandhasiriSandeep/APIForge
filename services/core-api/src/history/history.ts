@@ -27,7 +27,10 @@ export function createHistory(pool: Pool) {
       const { request, hide } = withoutCredentials(input);
       const clean = (text: string) => hide(mask(text));
       const leftOut = request === input ? [] : ["credentials"];
-      const { environments: _active, ...kept } = request;
+      const { environments: _active, ...rest } = request;
+      const { body, hadFiles } = withoutFiles(rest.body);
+      const kept = { ...rest, body };
+      if (hadFiles) leftOut.push("files");
       if (JSON.stringify(kept.body).length > MAX_BODY_LENGTH) {
         kept.body = { type: "none" };
         leftOut.push("body");
@@ -97,6 +100,21 @@ export async function deleteExpired(pool: Pool) {
     deleted += affectedRows;
     if (affectedRows < BATCH) return deleted;
   }
+}
+
+type Upload = { name: string; type: string; data?: string };
+type KeptBody =
+  | Exclude<RunRequest["body"], { type: "form-data" | "binary" }>
+  | { type: "form-data"; fields: ({ key: string; value: string } | { key: string; file: Upload })[] }
+  | { type: "binary"; file: Upload };
+
+/** Keeps the names of uploaded files, but not what is in them. */
+function withoutFiles(body: RunRequest["body"]): { body: KeptBody; hadFiles: boolean } {
+  const nameOnly = ({ name, type }: Upload) => ({ name, type });
+  if (body.type === "binary") return { body: { ...body, file: nameOnly(body.file) }, hadFiles: true };
+  if (body.type !== "form-data") return { body, hadFiles: false };
+  const fields = body.fields.map((f) => ("file" in f ? { ...f, file: nameOnly(f.file) } : f));
+  return { body: { ...body, fields }, hadFiles: fields.some((f) => "file" in f) };
 }
 
 /** A target can repeat what it was sent, so everything it answered is masked too. */

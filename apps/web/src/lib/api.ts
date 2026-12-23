@@ -15,6 +15,8 @@ type Auth =
   | { type: "bearer"; token: string }
   | { type: "basic"; username: string; password: string }
   | { type: "apikey"; key: string; value: string; in: "header" | "query" };
+/** `data` is base64. History has only the name and type. */
+export type Upload = { name: string; type: string; data?: string };
 export type RunRequest = {
   method: string;
   url: string;
@@ -22,7 +24,12 @@ export type RunRequest = {
   auth: Auth;
   /** The active environments. The global one always applies. */
   environments: ActiveEnvironments;
-  body: { type: "none" } | { type: "json" | "raw"; content: string } | { type: "urlencoded"; fields: Pair[] };
+  body:
+    | { type: "none" }
+    | { type: "json" | "raw"; content: string }
+    | { type: "urlencoded"; fields: Pair[] }
+    | { type: "form-data"; fields: (Pair | { key: string; file: Upload })[] }
+    | { type: "binary"; file: Upload };
 };
 export type RunResponse = {
   outcome: "response";
@@ -64,7 +71,12 @@ export type RequestContent = {
   params: Row[];
   headers: Row[];
   auth: Auth;
-  body: { type: "none" } | { type: "json" | "raw"; content: string } | { type: "urlencoded"; fields: Row[] };
+  body:
+    | { type: "none" }
+    | { type: "json" | "raw"; content: string }
+    | { type: "urlencoded"; fields: Row[] }
+    | { type: "form-data"; fields: (Row & { isFile: boolean })[] }
+    | { type: "binary"; fileName: string };
 };
 export type Collection = {
   id: number;
@@ -111,7 +123,7 @@ export type HistoryEntry = {
 export type HistoryDetails = HistoryEntry & {
   /** As it was typed, with its {{variables}}. */
   request: Omit<RunRequest, "environments" | "method"> & { method: Method };
-  leftOut: ("credentials" | "body")[];
+  leftOut: ("credentials" | "body" | "files")[];
   environments: { scope: Environment["scope"]; name: string }[];
   /** `value` is null for a secret. */
   variables: { key: string; value: string | null }[];

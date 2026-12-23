@@ -214,3 +214,24 @@ test("entries older than 30 days are hidden at once and then deleted", async () 
   const [rows] = await pool.query<any[]>("SELECT id FROM request_history");
   expect(rows).toEqual([{ id: newest.id }]);
 });
+
+test("uploaded files are kept by name only", async () => {
+  const file = { name: "a.png", type: "image/png", data: Buffer.from("picture").toString("base64") };
+  await asha.run({ method: "POST", body: { type: "form-data", fields: [{ key: "n", value: "1" }, { key: "f", file }] } });
+  expect(await asha.latest()).toMatchObject({
+    leftOut: ["files"],
+    request: { body: { type: "form-data", fields: [{ key: "n", value: "1" }, { key: "f", file: { name: "a.png", type: "image/png" } }] } },
+  });
+  await asha.run({ method: "POST", body: { type: "binary", file } });
+  const entry = await asha.latest();
+  expect(entry.request.body).toEqual({ type: "binary", file: { name: "a.png", type: "image/png" } });
+  expect(JSON.stringify(entry)).not.toContain(file.data);
+});
+
+test("files can have up to 10 MB together", async () => {
+  const upload = (bytes: number) => ({ method: "POST", body: { type: "binary", file: { name: "f", type: "", data: Buffer.alloc(bytes).toString("base64") } } });
+  expect((await asha.run(upload(10_000_000))).status).toBe(200);
+  const over = await asha.run(upload(10_000_010));
+  expect(over.status).toBe(400);
+  expect(over.body.error.message).toContain("10 MB");
+});

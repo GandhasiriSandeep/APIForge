@@ -130,7 +130,7 @@ function readBody(content: Json, { resolve, sample, headers, warn }: BodyTools):
     if (type !== "*/*" && !/^application\/json\s*(;|$)/i.test(type)) setType();
     return { type: "json", content: JSON.stringify(example ?? sample.full(media.schema), null, 2) };
   }
-  if (type.startsWith(FORM)) {
+  if (type.startsWith(FORM) || type.startsWith("multipart/form-data")) {
     const schema = resolve(media.schema);
     const given = asObject(example);
     const required = asList(schema.required);
@@ -138,12 +138,25 @@ function readBody(content: Json, { resolve, sample, headers, warn }: BodyTools):
       key,
       value: toText(given[key] ?? sample.given(property)),
       enabled: required.includes(key) || Object.hasOwn(given, key),
+      property: resolve(property),
     }));
-    return { type: "urlencoded", fields };
+    if (type.startsWith(FORM)) return { type: "urlencoded", fields };
+    return {
+      type: "form-data",
+      fields: fields.map(({ property, ...field }) => {
+        if (isFile(property) || isFile(resolve(property.items))) return { ...field, value: "", isFile: true };
+        // In form-data an object is sent as JSON.
+        return { ...field, value: field.value || (property.properties ? JSON.stringify(sample.full(property)) : ""), isFile: false };
+      }),
+    };
   }
   if (/^text\/|[/+]xml|yaml/.test(type)) {
     setType();
     return { type: "raw", content: toText(example) };
+  }
+  if (/^(image|audio|video|font)\/|^application\/(octet-stream|pdf|zip|gzip)/.test(type)) {
+    if (!type.includes("*")) setType();
+    return { type: "binary", fileName: "" };
   }
   warn(`A body of type ${type} is not supported yet, so these have no body`);
   return { type: "none" };
@@ -270,6 +283,9 @@ const isJson = (type: string) => type === "*/*" || /^[^;]*[/+]json\s*(;|$)/i.tes
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
 const asObject = (value: unknown): Json => (isObject(value) ? value : {});
 const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+/** OpenAPI 3.0 says "binary", 3.1 names a media type, and Swagger 2.0 has a type of its own. */
+const isFile = (schema: Json) => schema.type === "file" || schema.format === "binary" || (typeof schema.contentMediaType === "string" && !schema.contentEncoding);
 
 function toText(value: unknown): string {
   if (value === undefined || value === null) return "";

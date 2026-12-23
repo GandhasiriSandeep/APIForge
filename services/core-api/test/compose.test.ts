@@ -42,3 +42,28 @@ test("an API key goes in a header or in the query string", () => {
   expect(compose({ ...base, auth: { ...key, in: "query" } }).url).toBe("https://x.test/a?api%20key=a%26b");
   expect(compose({ ...base, url: "https://x.test/a?p=1#top", auth: { ...key, in: "query" } }).url).toBe("https://x.test/a?p=1&api%20key=a%26b#top");
 });
+
+const file = (name: string, type: string, text: string) => ({ name, type, data: Buffer.from(text).toString("base64") });
+
+test("form-data carries text and files", async () => {
+  const wire = compose({
+    ...base,
+    // Without a boundary this header would make the body unreadable.
+    headers: [h("content-type", "multipart/form-data"), h("A", "1")],
+    body: { type: "form-data", fields: [h("note", "é\n2"), { key: 'a"b', file: file('my "new"\r\nphoto.png', "image/png", "\u0000PNG") }, { key: "raw", file: file("x", "", "y") }] },
+  });
+  expect(wire.bodyEncoding).toBe("base64");
+  expect(wire.headers).toEqual([h("A", "1"), h("Content-Type", expect.stringMatching(/^multipart\/form-data; boundary=\S+$/) as unknown as string)]);
+  const bytes = Buffer.from(wire.body!, "base64");
+  expect(bytes.toString()).toContain('name="a%22b"; filename="my %22new%22%0D%0Aphoto.png"\r\nContent-Type: image/png\r\n\r\n\u0000PNG\r\n');
+  const form = await new Response(bytes, { headers: { "content-type": wire.headers[1]!.value } }).formData();
+  expect(form.get("note")).toBe("é\n2");
+  const raw = form.get("raw") as File;
+  expect([raw.name, raw.type, await raw.text()]).toEqual(["x", "application/octet-stream", "y"]);
+});
+
+test("a file can be the whole body", () => {
+  const body = { type: "binary", file: file("a.png", "image/png", "PNG") } as const;
+  expect(compose({ ...base, body })).toMatchObject({ headers: [h("Content-Type", "image/png")], body: "UE5H", bodyEncoding: "base64" });
+  expect(compose({ ...base, headers: [h("Content-Type", "x/y")], body }).headers).toEqual([h("Content-Type", "x/y")]);
+});

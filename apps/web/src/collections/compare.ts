@@ -47,6 +47,12 @@ function describe({ method, url, params, headers, auth, body }: RequestContent):
     case "raw":
       lines.push(line("Body: text"), ...body.content.split("\n").map(line));
       break;
+    case "form-data":
+      lines.push(line("Body: form-data"), ...body.fields.map((f) => row(f.isFile ? "File" : "Field", f)));
+      break;
+    case "binary":
+      lines.push(line(`Body: file ${body.fileName}`));
+      break;
     case "urlencoded":
       lines.push(line("Body: form"), ...body.fields.map((f) => row("Field", f)));
       break;

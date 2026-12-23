@@ -44,6 +44,8 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   );
   // The import checks the size of the file itself, which is larger here because it is sent inside JSON.
   app.use("/api/v1/collections/import", express.json({ limit: "25mb" }));
+  // The same goes for the files of a request.
+  app.use("/api/v1/runs", express.json({ limit: "25mb" }));
   app.use(express.json({ limit: "10mb" }));
 
   // Liveness must not depend on MySQL, or an outage there would restart every pod.

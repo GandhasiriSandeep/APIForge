@@ -280,3 +280,16 @@ test("imports an OpenAPI file, up to 10 MB", async () => {
   expect((await asha.call("get", `/requests/${tree.requests[0].id}`)).body.version.comment).toBe("Imported from OpenAPI");
   expect((await asha.call("post", "/collections/import", { teamId: null, file: " ".repeat(10_000_001) })).status).toBe(400);
 });
+
+test("form-data and file bodies are saved with the names of their files", async () => {
+  const bodies = [
+    { type: "form-data", fields: [{ key: "a", value: "1", enabled: true, isFile: false }, { key: "f", value: "a.png", enabled: false, isFile: true }] },
+    { type: "binary", fileName: "a.png" },
+  ];
+  for (const body of bodies) {
+    const content = { method: "POST", url: "x", params: [], headers: [], auth: { type: "none" }, body };
+    const res = await asha.call("post", `/collections/${shared}/requests`, { name: "Upload", folderId: null, content, comment: "c" });
+    expect(res.status).toBe(201);
+    expect((await asha.call("get", `/requests/${res.body.id}`)).body.content.body).toEqual(body);
+  }
+});

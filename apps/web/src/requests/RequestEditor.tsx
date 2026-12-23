@@ -80,7 +80,7 @@ export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatc
         className="urlbar"
         onSubmit={(e) => {
           e.preventDefault();
-          if (request.url.trim()) void send(activeId, toRunRequest(request, active));
+          if (request.url.trim()) void send(activeId, () => toRunRequest(request, active));
         }}
       >
         <select className="method" data-method={request.method} aria-label="Method" value={request.method} onChange={(e) => edit({ method: e.target.value as Method })}>

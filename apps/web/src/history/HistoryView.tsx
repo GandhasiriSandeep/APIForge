@@ -60,6 +60,7 @@ function Details({ entry }: { entry: HistoryDetails }) {
       {leftOut.includes("credentials") && (
         <p className="warning">The credentials typed into this request were not kept. Enter them again before you send it, or use a secret variable.</p>
       )}
+      {leftOut.includes("files") && <p className="warning">Only the names of the files were kept. Choose them again before you send it.</p>}
       {leftOut.includes("body") && <p className="warning">The body was too long to keep.</p>}
       {variables.length > 0 && (
         <table className="response-headers" aria-label="Variables used">

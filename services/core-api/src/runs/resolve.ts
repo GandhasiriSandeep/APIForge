@@ -80,7 +80,10 @@ function resolveBody(
 ): RunRequest["body"] {
   switch (body.type) {
     case "none":
+    case "binary":
       return body;
+    case "form-data":
+      return { ...body, fields: body.fields.map((f) => ("file" in f ? { ...f, key: fill(f.key) } : { key: fill(f.key), value: fill(f.value) })) };
     case "urlencoded":
       return { ...body, fields: pairs(body.fields, fill) };
     default:

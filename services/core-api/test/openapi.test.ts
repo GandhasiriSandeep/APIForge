@@ -93,9 +93,20 @@ test("form and other bodies", () => {
   expect(body("application/merge-patch+json", { example: {} }).requests[0]!.content).toMatchObject({ body: { type: "json" }, headers: [row("Content-Type", "application/merge-patch+json")] });
   expect(body("application/xml", { example: "<a/>" }).requests[0]!.content).toMatchObject({ body: { type: "raw", content: "<a/>" }, headers: [row("Content-Type", "application/xml")] });
   expect(body("*/*", { schema: { type: "object" } }).requests[0]!.content).toMatchObject({ body: { type: "json", content: "{}" }, headers: [] });
-  const upload = body("multipart/form-data", {});
-  expect(upload.requests[0]!.content.body).toEqual({ type: "none" });
-  expect(upload.warnings).toEqual([{ message: expect.stringContaining("multipart/form-data"), requests: ["POST /a"] }]);
+  const upload = body("multipart/form-data", {
+    schema: {
+      required: ["photo"],
+      properties: { photo: { type: "string", format: "binary" }, more: { type: "array", items: { type: "string", format: "binary" } }, note: { example: "hi" }, meta: { type: "object", properties: { a: { type: "integer" } } } },
+    },
+  });
+  const field = (key: string, value: string, isFile: boolean, enabled = false) => ({ key, value, enabled, isFile });
+  expect(upload.requests[0]!.content.body).toEqual({
+    type: "form-data",
+    fields: [field("photo", "", true, true), field("more", "", true), field("note", "hi", false), field("meta", '{"a":0}', false)],
+  });
+  expect(upload.warnings).toEqual([]);
+  expect(body("image/png", {}).requests[0]!.content).toMatchObject({ body: { type: "binary", fileName: "" }, headers: [row("Content-Type", "image/png")] });
+  expect(body("application/octet-stream", {}).requests[0]!.content).toMatchObject({ body: { type: "binary" } });
 });
 
 test("security becomes auth with empty secret variables to fill in", () => {
@@ -158,7 +169,7 @@ test("reads Swagger 2.0", () => {
     body: { type: "json", content: '{\n  "name": "string"\n}' },
   });
   expect(parsed.requests[1]!.content.body).toEqual({ type: "urlencoded", fields: [row("f", "")] });
-  expect(parsed.warnings).toContainEqual({ message: expect.stringContaining("multipart/form-data"), requests: ["POST /file"] });
+  expect(parsed.requests[2]!.content.body).toEqual({ type: "form-data", fields: [{ key: "f", value: "", enabled: false, isFile: true }] });
 });
 
 test("says when the address of the API is unclear", () => {

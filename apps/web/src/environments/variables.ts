@@ -29,7 +29,15 @@ export function usedVariables({ url, headers, auth, body }: RequestDraft): strin
     basic: [auth.username, auth.password],
     apikey: [auth.key, auth.value],
   }[auth.type];
-  const bodyText = { none: [], json: [body.content], raw: [body.content], urlencoded: rows(body.fields) }[body.type];
+  const bodyText = {
+    none: [],
+    json: [body.content],
+    raw: [body.content],
+    urlencoded: rows(body.fields),
+    // The name of a file is not filled in.
+    "form-data": rows(body.form.map((r) => (r.isFile ? { ...r, value: "" } : r))),
+    binary: [],
+  }[body.type];
 
   const text = [url, ...rows(headers), ...authText, ...bodyText].join("\n");
   return [...new Set([...text.matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map((m) => m[1]!))];

@@ -563,3 +563,36 @@ test("history can be deleted, one request or all of it", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Delete everything" }));
   await vi.waitFor(() => expect(calls.slice(before).map((c) => c.path)).toContain("/api/v1/history"));
 });
+
+test("files can be chosen for form-data and are sent", async () => {
+  await openEditor({ "/api/v1/runs": { body: answer } });
+  await userEvent.selectOptions(screen.getByLabelText("Method"), "POST");
+  await userEvent.click(screen.getByRole("button", { name: "Body" }));
+  await userEvent.selectOptions(screen.getByLabelText("Body type"), "form-data");
+  await userEvent.type(screen.getByLabelText("Field 1 key"), "note");
+  await userEvent.type(screen.getByLabelText("Field 1 value"), "hi");
+  await userEvent.type(screen.getByLabelText("Field 2 key"), "photo");
+  await userEvent.selectOptions(screen.getByLabelText("Field 2 type"), "File");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("photo");
+  expect(calls.some((c) => c.path === "/api/v1/runs")).toBe(false);
+
+  await userEvent.upload(screen.getByLabelText("Field 2 file"), new File(["PNG"], "a.png", { type: "image/png" }));
+  expect(screen.getByText("a.png")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("201 Created")).toBeTruthy();
+  expect(calls.find((c) => c.path === "/api/v1/runs")!.body.body).toEqual({
+    type: "form-data",
+    fields: [{ key: "note", value: "hi" }, { key: "photo", file: { name: "a.png", type: "image/png", data: "UE5H" } }],
+  });
+});
+
+test("a file can be sent as the whole body", async () => {
+  await openEditor({ "/api/v1/runs": { body: answer } });
+  await userEvent.click(screen.getByRole("button", { name: "Body" }));
+  await userEvent.selectOptions(screen.getByLabelText("Body type"), "binary");
+  await userEvent.upload(screen.getByLabelText("File to send"), new File(["PNG"], "a.png"));
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("201 Created");
+  expect(calls.find((c) => c.path === "/api/v1/runs")!.body.body).toMatchObject({ type: "binary", file: { name: "a.png", data: "UE5H" } });
+});

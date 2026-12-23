@@ -58,3 +58,9 @@ test("reports used secrets and hides their values", () => {
   expect(mask("a s3 cr/t b s3%20cr%2Ft c s3%20cr/t")).toBe("a •••••••• b •••••••• c ••••••••");
   expect(mask("p")).toBe("p");
 });
+
+test("fills variables in form-data, but not in files", () => {
+  const file = { name: "{{v}}", type: "", data: "e3t2fX0=" };
+  const { request } = resolveVariables({ ...base, body: { type: "form-data", fields: [{ key: "{{v}}", value: "{{v}}" }, { key: "{{v}}", file }] } }, vars(["v", "1"]));
+  expect(request.body).toEqual({ type: "form-data", fields: [{ key: "1", value: "1" }, { key: "1", file }] });
+});

@@ -7,7 +7,7 @@ import zlib from "node:zlib";
 import { BlockedAddressError, type AddressGuard } from "./address-guard.js";
 
 export type Header = { key: string; value: string };
-export type ExecuteRequest = { method: string; url: string; headers: Header[]; body?: string };
+export type ExecuteRequest = { method: string; url: string; headers: Header[]; body?: string; bodyEncoding?: "utf8" | "base64" };
 
 export type ExecuteResult =
   | {
@@ -83,10 +83,11 @@ export function createExecutor({ guard, timeoutMs, maxResponseBytes }: Options):
 
 async function sendFollowingRedirects(request: ExecuteRequest, guard: AddressGuard, signal: AbortSignal) {
   let url = parseUrl(request.url);
-  let { method, headers, body } = request;
+  let { method, headers } = request;
+  let payload = request.body === undefined ? undefined : Buffer.from(request.body, request.bodyEncoding);
 
   for (let redirects = 0; ; redirects++) {
-    const response = await send({ method, url, headers, body }, guard, signal);
+    const response = await send({ method, url, headers, payload }, guard, signal);
     const status = response.statusCode!;
     const location = response.headers.location;
     if (![301, 302, 303, 307, 308].includes(status) || !location) return { response, url, redirects };
@@ -98,7 +99,7 @@ async function sendFollowingRedirects(request: ExecuteRequest, guard: AddressGua
     // Browsers and curl do the same: 303, and 301/302 after a POST, continue as a GET.
     if ((status === 303 && method !== "HEAD") || (status <= 302 && method === "POST")) {
       method = "GET";
-      body = undefined;
+      payload = undefined;
       headers = without(headers, ["content-type"]);
     }
     if (next.origin !== url.origin) headers = without(headers, ["authorization", "cookie", "host"]);
@@ -119,12 +120,11 @@ function parseUrl(input: string): URL {
 }
 
 function send(
-  { method, url, headers, body }: { method: string; url: URL; headers: Header[]; body?: string },
+  { method, url, headers, payload }: { method: string; url: URL; headers: Header[]; payload?: Buffer },
   guard: AddressGuard,
   signal: AbortSignal,
 ): Promise<IncomingMessage> {
   guard.checkHost(url.hostname);
-  const payload = body === undefined ? undefined : Buffer.from(body);
 
   return new Promise((resolve, reject) => {
     const client = url.protocol === "https:" ? https : http;

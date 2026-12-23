@@ -1,5 +1,5 @@
 import { applyParams, readParams, type Param } from "./query";
-import { blankDraft, METHODS, type AuthDraft, type Method, type RequestDraft } from "./tabs";
+import { blankDraft, METHODS, type AuthDraft, type FormRow, type Method, type RequestDraft } from "./tabs";
 
 export const isCurl = (text: string) => /^\s*(\$\s+)?curl(\.exe)?(\s|\\\r?\n)+\S/i.test(text);
 
@@ -18,13 +18,14 @@ const IGNORED_WITH_VALUE = new Set([
 ]);
 // Options with a value that would change the request.
 const UNSUPPORTED_WITH_VALUE = new Set([
-  "form", "form-string", "upload-file", "cert", "key", "cacert", "capath", "cert-type", "key-type", "pass", "proxy", "proxy-user", "proxy-header", "config",
+  "cert", "key", "cacert", "capath", "cert-type", "key-type", "pass", "proxy", "proxy-user", "proxy-header", "config",
   "range", "resolve", "connect-to", "unix-socket", "interface", "aws-sigv4", "oauth2-bearer", "ciphers", "continue-at", "time-cond", "ftp-port", "quote",
   "telnet-option", "request-target", "socks5", "socks5-hostname", "noproxy", "tls-max", "url-query",
 ]);
 const UNSUPPORTED = new Set(["insecure", "digest", "ntlm", "negotiate", "anyauth", "path-as-is"]);
 const READ_WITH_VALUE = new Set([
   "request", "header", "data", "data-raw", "data-ascii", "data-binary", "data-urlencode", "json", "user", "cookie", "user-agent", "referer", "url",
+  "form", "form-string", "upload-file",
 ]);
 
 /** Reads a cURL command, as copied from a terminal, API docs or a browser. */
@@ -34,6 +35,8 @@ export function parseCurl(command: string): { draft: RequestDraft; warnings: str
   const urls: string[] = [];
   const headers: Param[] = [];
   const data: string[] = [];
+  const dataFiles: string[] = [];
+  const form: FormRow[] = [];
   const flags = new Set<string>();
   let method: string | undefined;
   let auth = blankDraft().auth;
@@ -74,7 +77,7 @@ export function parseCurl(command: string): { draft: RequestDraft; warnings: str
       case "data-ascii":
       case "data-binary":
         hasData = true;
-        if (value.startsWith("@")) warnings.add(`The data in the file ${value.slice(1)} was left out. Paste it under Body.`);
+        if (value.startsWith("@")) dataFiles.push(value.slice(1));
         else data.push(value);
         break;
       case "data-raw":
@@ -86,10 +89,14 @@ export function parseCurl(command: string): { draft: RequestDraft; warnings: str
         data.push(encodeData(value));
         break;
       case "form":
+        form.push(readField(value, (message) => warnings.add(message)));
+        break;
       case "form-string":
+        form.push(textField(value));
+        break;
       case "upload-file":
         flags.add(name);
-        warnings.add("The form-data or file body was left out, because it is not supported yet.");
+        dataFiles.push(value);
         break;
       default:
         if (UNSUPPORTED_WITH_VALUE.has(name)) warnings.add(`The option --${name} was left out, because it is not supported here.`);
@@ -134,16 +141,61 @@ export function parseCurl(command: string): { draft: RequestDraft; warnings: str
   if (urls.length > 1) warnings.add("This command has several URLs. Only the first was opened.");
 
   const isGet = flags.has("get");
-  const sendsBody = (hasData && !isGet) || flags.has("form") || flags.has("form-string");
+  const sendsBody = (hasData && !isGet) || form.length > 0;
   const chosen = (method ?? (flags.has("head") ? "HEAD" : flags.has("upload-file") ? "PUT" : sendsBody ? "POST" : "GET")).toUpperCase();
   if (!METHODS.includes(chosen as Method)) throw new Error(`The method ${chosen} is not supported.`);
 
   const draft: RequestDraft = { ...blankDraft(), method: chosen as Method, url, headers, auth };
   if (auth.type === "none") Object.assign(draft, takeAuth(headers));
+  if (form.length) {
+    draft.body = { ...draft.body, type: "form-data", form };
+  } else if (dataFiles.length === 1 && !data.length && !isGet) {
+    if (!flags.has("upload-file")) setDefaultHeaders(draft, flags.has("json"));
+    draft.body = { ...draft.body, type: "binary", fileName: baseName(dataFiles[0]!) };
+  } else {
+    for (const file of dataFiles) warnings.add(`The data in the file ${file} was left out. Paste it under Body.`);
+  }
+  const files = [...form.filter((f) => f.isFile).map((f) => f.value), draft.body.type === "binary" ? draft.body.fileName : ""].filter(Boolean);
+  if (files.length) warnings.add(`Choose ${files.join(", ")} under Body before you send. A command only has the names of files.`);
+
   if (data.length && isGet) draft.url = applyParams(url, [...readParams(url, []), ...readParams(`?${data.join("&")}`, [])]);
   else if (data.length) setBody(draft, flags.has("json") ? data.join("") : data.join("&"), flags.has("json"));
   draft.params = readParams(draft.url, []);
   return { draft, warnings: [...warnings] };
+}
+
+const baseName = (path: string) => path.split(/[/\\]/).at(-1)!;
+
+function textField(text: string): FormRow {
+  const eq = text.indexOf("=");
+  return { key: eq < 0 ? text : text.slice(0, eq), value: eq < 0 ? "" : text.slice(eq + 1), enabled: true, isFile: false };
+}
+
+/** Reads "name=text", "name=@file" and the options after it, such as ";type=image/png". */
+function readField(text: string, warn: (message: string) => void): FormRow {
+  const field = textField(text);
+  const [, value = "", options = ""] = /^("(?:\\.|[^"\\])*"|.*?)((?:;\s*(?:type|filename|headers|encoder)=.*)?)$/s.exec(field.value.replace(/^[@<]/, "")) ?? [];
+  const content = /^".*"$/s.test(value) ? value.slice(1, -1).replace(/\\(["\\])/g, "$1") : value;
+  if (field.value.startsWith("@")) {
+    const name = /;\s*filename="?([^";]+)/.exec(options)?.[1] ?? baseName(content);
+    return { ...field, value: name, isFile: true };
+  }
+  if (field.value.startsWith("<")) {
+    warn(`The text in the file ${content} was left out. Paste it under Body.`);
+    return { ...field, value: "" };
+  }
+  if (/;\s*type=/.test(options)) warn("The content type of single form-data fields was left out.");
+  return { ...field, value: content };
+}
+
+/** Headers that curl adds by itself when it sends data. */
+function setDefaultHeaders(draft: RequestDraft, isJson: boolean) {
+  const has = (name: string) => draft.headers.some((h) => h.key.toLowerCase() === name);
+  const add = (key: string, value: string) => {
+    if (!has(key.toLowerCase())) draft.headers = [...draft.headers, { key, value, enabled: true }];
+  };
+  if (isJson) add("Accept", "application/json");
+  add("Content-Type", isJson ? "application/json" : FORM);
 }
 
 function readHeader(text: string): Param {

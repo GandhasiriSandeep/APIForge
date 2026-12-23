@@ -1,7 +1,14 @@
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { basicCredentials } from "./resolve.js";
 
 const pair = z.object({ key: z.string().min(1), value: z.string() });
+
+/** `data` is base64. */
+const upload = z.object({ name: z.string(), type: z.string(), data: z.string() });
+type Upload = z.infer<typeof upload>;
+
+const MAX_UPLOAD_BYTES = 10_000_000;
 
 const activeId = z.number().int().nullable().default(null);
 
@@ -24,19 +31,26 @@ export const runRequest = z.object({
     z.object({ type: z.literal("json"), content: z.string() }),
     z.object({ type: z.literal("raw"), content: z.string() }),
     z.object({ type: z.literal("urlencoded"), fields: z.array(pair) }),
-  ]),
+    z.object({ type: z.literal("form-data"), fields: z.array(z.union([z.object({ key: z.string().min(1), file: upload }), pair])) }),
+    z.object({ type: z.literal("binary"), file: upload }),
+  ]).refine((body) => uploadedBytes(body) <= MAX_UPLOAD_BYTES, "The files of a request can have up to 10 MB together"),
   environments: z.object({ personalId: activeId, teamId: activeId }).prefault({}),
 });
 export type RunRequest = z.infer<typeof runRequest>;
 
+function uploadedBytes(body: { type: string; file?: Upload; fields?: { key: string; file?: Upload }[] }) {
+  const files = [body.file, ...(body.fields ?? []).map((f) => f.file)];
+  return files.reduce((sum, file) => sum + (file ? Buffer.byteLength(file.data, "base64") : 0), 0);
+}
+
 type Header = { key: string; value: string };
-export type WireRequest = { method: string; url: string; headers: Header[]; body?: string };
+export type WireRequest = { method: string; url: string; headers: Header[]; body?: string; bodyEncoding?: "base64" };
 
 /** Turns the structured request into exactly what goes over the wire. Headers the user typed always win. */
 export function compose(request: RunRequest): WireRequest {
   const { method, auth } = request;
   let url = request.url;
-  const headers = [...request.headers];
+  let headers = [...request.headers];
   const addDefault = (key: string, value: string) => {
     if (!headers.some((h) => h.key.toLowerCase() === key.toLowerCase())) headers.push({ key, value });
   };
@@ -66,7 +80,31 @@ export function compose(request: RunRequest): WireRequest {
     case "urlencoded":
       addDefault("Content-Type", "application/x-www-form-urlencoded");
       return { method, url, headers, body: new URLSearchParams(request.body.fields.map((f) => [f.key, f.value])).toString() };
+    case "binary":
+      addDefault("Content-Type", request.body.file.type || "application/octet-stream");
+      return { method, url, headers, body: request.body.file.data, bodyEncoding: "base64" };
+    case "form-data": {
+      // Only we know the boundary, so this header cannot be typed.
+      headers = headers.filter((h) => !(h.key.toLowerCase() === "content-type" && /^multipart\/form-data/i.test(h.value.trim())));
+      const boundary = `----APIForge${randomUUID()}`;
+      addDefault("Content-Type", `multipart/form-data; boundary=${boundary}`);
+      return { method, url, headers, body: multipart(request.body.fields, boundary).toString("base64"), bodyEncoding: "base64" };
+    }
   }
+}
+
+function multipart(fields: ({ key: string; value: string } | { key: string; file: Upload })[], boundary: string) {
+  // The escaping that browsers use.
+  const quote = (text: string) => `"${text.replaceAll('"', "%22").replaceAll("\r", "%0D").replaceAll("\n", "%0A")}"`;
+  const parts = fields.flatMap((field) => {
+    const start = `--${boundary}\r\nContent-Disposition: form-data; name=${quote(field.key)}`;
+    if (!("file" in field)) return [Buffer.from(`${start}\r\n\r\n${field.value}\r\n`)];
+    const { name, type, data } = field.file;
+    // A line break here would let a file add headers of its own.
+    const contentType = type.replace(/[\r\n]/g, "") || "application/octet-stream";
+    return [Buffer.from(`${start}; filename=${quote(name)}\r\nContent-Type: ${contentType}\r\n\r\n`), Buffer.from(data, "base64"), Buffer.from("\r\n")];
+  });
+  return Buffer.concat([...parts, Buffer.from(`--${boundary}--\r\n`)]);
 }
 
 function addQuery(url: string, key: string, value: string) {

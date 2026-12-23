@@ -43,6 +43,8 @@ The web app posts a request to `POST /api/v1/runs`. The Core API adds auth and b
 
 The runner refuses private, loopback and cloud metadata addresses, also when a DNS name or a redirect leads there. To let people call APIs on your own network, list the ranges in `OPEN_PRIVATE_CIDRS`, and open them in the NetworkPolicy in `deploy/k8s/runner.yaml` too. A request may take 30 seconds (`TIMEOUT_MS`) and return 5 MB (`MAX_RESPONSE_BYTES`); a longer response is cut off.
 
+Files in form-data, or a file as the whole body, can have up to 10 MB together. They go straight from the browser to the target and are not stored: saved requests and history keep only their names, so people choose the file again before they send.
+
 ## Teams
 
 | | Owner | Admin | Member | Viewer |
@@ -62,14 +64,14 @@ Requests are stored as typed, so a token typed under Auth is visible to everyone
 
 "Import a collection" reads files up to 10 MB. The variables go into a new environment with the same owner, and the result lists what could not be brought over and for which requests.
 
-- **Postman**, exported as v2.0 or v2.1: folders, requests, auth and variables. Scripts, form-data and file bodies, OAuth and other unsupported auth are left out.
+- **Postman**, exported as v2.0 or v2.1: folders, requests, auth and variables. Scripts, OAuth and other unsupported auth are left out, and files have to be chosen again.
 - **OpenAPI 3.0 and 3.1, and Swagger 2.0**, as JSON or YAML: each operation becomes a request in a folder for its first tag, with example values from the file. The address of the API becomes the variable `baseUrl`, and auth uses empty variables to fill in. References to other files are not followed.
 
 To open a cURL command as a request, paste it into the URL field.
 
 ## History
 
-Every request that is sent is kept for 30 days, with its response, the active environments and the variables it used. People see only their own. Secret values are masked, also where the response repeats them, and credentials typed into a request are not kept. Request bodies over 256 KB are left out, longer responses are cut off, and binary responses are not kept. The Core API deletes expired entries every hour.
+Every request that is sent is kept for 30 days, with its response, the active environments and the variables it used. People see only their own. Secret values are masked, also where the response repeats them, and credentials typed into a request and the contents of files are not kept. Request bodies over 256 KB are left out, longer responses are cut off, and binary responses are not kept. The Core API deletes expired entries every hour.
 
 ## Environments
 

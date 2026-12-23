@@ -4,12 +4,14 @@ import { applyParams, readParams, type Param } from "./query";
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
 export type Method = (typeof METHODS)[number];
 
-export type BodyType = "none" | "json" | "raw" | "urlencoded";
+export type BodyType = "none" | "json" | "raw" | "urlencoded" | "form-data" | "binary";
 export type AuthType = "none" | "bearer" | "basic" | "apikey";
 
 // Body and auth keep what was typed for every type, so switching back and forth
 // loses nothing. Only the chosen type is sent.
-export type BodyDraft = { type: BodyType; content: string; fields: Param[] };
+export type BodyDraft = { type: BodyType; content: string; fields: Param[]; form: FormRow[]; fileName: string; file?: File };
+/** For a file, `value` is its name. `file` is missing until it is chosen in this tab, because only names are saved. */
+export type FormRow = Param & { isFile: boolean; file?: File };
 export type AuthDraft = {
   type: AuthType;
   token: string;
@@ -52,7 +54,7 @@ export function blankDraft(): RequestDraft {
     params: [],
     headers: [],
     auth: { type: "none", token: "", username: "", password: "", key: "", value: "", in: "header" },
-    body: { type: "none", content: "", fields: [] },
+    body: { type: "none", content: "", fields: [], form: [], fileName: "" },
   };
 }
 

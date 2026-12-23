@@ -18,7 +18,7 @@ export function useRuns(token: string) {
 
   const set = (tabId: number, run?: Run) => setRuns((all) => ({ ...all, [tabId]: run }));
 
-  async function send(tabId: number, request: RunRequest) {
+  async function send(tabId: number, prepare: () => Promise<RunRequest>) {
     if (inFlight.current.has(tabId)) return;
     const controller = new AbortController();
     inFlight.current.set(tabId, controller);
@@ -26,6 +26,7 @@ export function useRuns(token: string) {
 
     let run: Run;
     try {
+      const request = await prepare();
       run = { state: "done", result: await api.run(token, request, controller.signal) };
     } catch (err) {
       const offline = err instanceof TypeError; // What fetch throws when there is no connection.

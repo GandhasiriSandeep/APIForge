@@ -30,6 +30,8 @@ const body = z.object({
   disabled: z.boolean().nullish(),
   raw: text,
   urlencoded: list(entry),
+  formdata: list(entry.extend({ src: z.unknown().optional(), contentType: text })),
+  file: z.object({ src: z.unknown().optional() }).nullish().catch(null),
   graphql: z.object({ query: text, variables: text }).nullish().catch(null),
   options: z.object({ raw: z.object({ language: z.string().nullish() }).nullish() }).nullish().catch(null),
 });
@@ -242,10 +244,30 @@ function readBody(
       const { query = "", variables = "" } = source.graphql ?? {};
       return { type: "json", content: JSON.stringify({ query, variables: parseJson(variables) ?? {} }, null, 2) };
     }
+    case "formdata": {
+      if (source.formdata.some((f) => f.contentType)) warn("The content type of single form-data fields was left out");
+      const fields = source.formdata.flatMap((f) => {
+        if (f.type !== "file") return [{ ...toRow(f), isFile: false }];
+        return fileNames(f.src).map((value) => ({ ...toRow(f), value, isFile: true }));
+      });
+      if (fields.some((f) => f.isFile)) warn(CHOOSE_FILES);
+      return { type: "form-data", fields };
+    }
+    case "file":
+      warn(CHOOSE_FILES);
+      return { type: "binary", fileName: fileNames(source.file?.src)[0]! };
     default:
-      warn(`A ${source.mode === "formdata" ? "form-data" : source.mode} body is not supported yet, so these have no body`);
+      warn(`A ${source.mode} body is not supported yet, so these have no body`);
       return { type: "none" };
   }
+}
+
+const CHOOSE_FILES = "Choose the files for these again before you send, because an export only has their names";
+
+/** At least one name, which is empty when no file was chosen. */
+function fileNames(src: unknown): string[] {
+  const paths = [src].flat().filter((p) => typeof p === "string");
+  return paths.length ? paths.map((p) => p.split(/[/\\]/).at(-1)!) : [""];
 }
 
 function parseJson(value: string): unknown {

@@ -66,13 +66,15 @@ test("cookies, user agent and referer become headers", () => {
 test("says what it left out, and ignores options that change nothing here", () => {
   const warnings = (command: string) => parseCurl(command).warnings.join("\n");
   expect(warnings("curl -s -L --compressed --max-time 5 -o out.txt --http2 x")).toBe("");
-  expect(warnings("curl -F f=@a.png x")).toContain("form-data");
+  expect(warnings("curl -F f=@/tmp/a.png x")).toContain("a.png");
   expect(warnings("curl -d @body.json x")).toContain("body.json");
+  expect(warnings("curl -d a=1 -d @body.json x")).toContain("left out");
+  expect(warnings("curl -F 'a=<notes.txt' x")).toContain("notes.txt");
+  expect(warnings("curl -F 'a={};type=application/json' x")).toContain("content type");
   expect(warnings("curl -b cookies.txt x")).toContain("cookies.txt");
   expect(warnings("curl -k x")).toContain("--insecure");
   expect(warnings("curl --cert c.pem x")).toContain("--cert");
   expect(warnings("curl x y")).toContain("first");
-  expect(draft("curl -F a=1 x")).toMatchObject({ method: "POST", url: "x", body: { type: "none" } });
 });
 
 test("explains what it cannot read", () => {
@@ -84,4 +86,18 @@ test("explains what it cannot read", () => {
 test("stops at the end of the command", () => {
   expect(draft("curl x.test/a | jq .")).toMatchObject({ url: "x.test/a" });
   expect(parseCurl("curl x.test/a > out.json").warnings).toEqual([]);
+});
+
+test("forms and files", () => {
+  const field = (key: string, value: string, isFile: boolean) => ({ key, value, enabled: true, isFile });
+  expect(draft(`curl x -F a=1 -F 'f=@"/tmp/a b.png";type=image/png' -F 'g=@c.pdf;filename=d.pdf' --form-string 'h=@i;type=j'`)).toMatchObject({
+    method: "POST",
+    body: { type: "form-data", form: [field("a", "1", false), field("f", "a b.png", true), field("g", "d.pdf", true), field("h", "@i;type=j", false)] },
+  });
+  expect(draft("curl x -H 'Content-Type: image/png' --data-binary @/tmp/a.png")).toMatchObject({
+    method: "POST", headers: [row("Content-Type", "image/png")], body: { type: "binary", fileName: "a.png" },
+  });
+  expect(draft("curl x -T a.bin")).toMatchObject({ method: "PUT", headers: [], body: { type: "binary", fileName: "a.bin" } });
+  // curl sends this type unless told otherwise.
+  expect(draft("curl x -d @a.txt").headers).toEqual([row("Content-Type", "application/x-www-form-urlencoded")]);
 });

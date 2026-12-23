@@ -33,3 +33,14 @@ test("a changed credential shows up without its value, a variable is shown", () 
   expect(text(auth("one"), auth("two"))).toEqual(["  GET /a", "- Bearer token: ••••••••", "+ Bearer token: ••••••••"]);
   expect(text(auth("one"), auth("{{token}}"))).toContain("+ Bearer token: {{token}}");
 });
+
+test("shows form-data and files by name", () => {
+  const field = (key: string, value: string, isFile: boolean) => ({ key, value, enabled: true, isFile });
+  const before = { ...base, body: { type: "form-data" as const, fields: [field("a", "1", false), field("f", "a.png", true)] } };
+  expect(compare(before, { ...base, body: { type: "binary" as const, fileName: "b.png" } }).slice(1)).toEqual([
+    { change: "removed", text: "Body: form-data" },
+    { change: "removed", text: "Field a: 1" },
+    { change: "removed", text: "File f: a.png" },
+    { change: "added", text: "Body: file b.png" },
+  ]);
+});
