@@ -13,6 +13,8 @@ import { createVersions } from "./collections/versions.js";
 import { createEnvironments } from "./environments/environments.js";
 import { environmentRoutes } from "./environments/routes.js";
 import type { SecretBox } from "./environments/secret-box.js";
+import { createHistory } from "./history/history.js";
+import { historyRoutes } from "./history/routes.js";
 import { runHandler } from "./runs/runs.js";
 import { teamRoutes } from "./teams/routes.js";
 import { createTeams } from "./teams/teams.js";
@@ -70,7 +72,9 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   const collections = createCollections(pool, environments);
   api.use(collectionRoutes(collections, createVersions(pool, collections)));
   api.use("/environments", environmentRoutes(environments));
-  api.post("/runs", runHandler({ pool, environments, runnerUrl }));
+  const history = createHistory(pool);
+  api.use("/history", historyRoutes(history));
+  api.post("/runs", runHandler({ pool, environments, history, runnerUrl }));
   app.use("/api/v1", requireUser(pool, verify), api);
 
   app.use(notFound);

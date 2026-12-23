@@ -3,7 +3,7 @@ import type { RunRequest } from "./compose.js";
 
 export type Variable = { key: string; value: string; isSecret: boolean; environmentId: number };
 
-const REFERENCE = /\{\{\s*([^{}]+?)\s*\}\}/g;
+export const REFERENCE = /\{\{\s*([^{}]+?)\s*\}\}/g;
 const MASK = "••••••••";
 
 /**
@@ -12,7 +12,7 @@ const MASK = "••••••••";
  */
 export function resolveVariables(request: RunRequest, variables: Map<string, Variable>) {
   const missing = new Set<string>();
-  const secrets = new Map<string, { variable: Variable; value: string }>();
+  const used = new Map<string, { variable: Variable; value: string }>();
 
   function fill(text: string, onMissing: "report" | "keep", path: string[] = []): string {
     return text.replace(REFERENCE, (reference, key: string) => {
@@ -23,7 +23,7 @@ export function resolveVariables(request: RunRequest, variables: Map<string, Var
       }
       if (path.includes(key)) throw new ApiError(400, "circular_variable", `The variable "${key}" refers to itself`);
       const value = fill(variable.value, onMissing, [...path, key]);
-      if (variable.isSecret) secrets.set(key, { variable, value });
+      used.set(key, { variable, value });
       return value;
     });
   }
@@ -43,8 +43,21 @@ export function resolveVariables(request: RunRequest, variables: Map<string, Var
     throw new ApiError(400, "unresolved_variables", `These variables have no value in the active environments: ${[...missing].join(", ")}.`);
   }
 
-  const used = [...secrets.values()];
-  return { request: resolved, usedSecrets: used.map((s) => s.variable), mask: createMask(used.map((s) => s.value)) };
+  const all = [...used.values()];
+  const secrets = all.filter((u) => u.variable.isSecret);
+  const values = secrets.map((s) => s.value);
+  // Basic auth sends the password in a form that does not contain it as typed.
+  if (resolved.auth.type === "basic") {
+    const { username, password } = resolved.auth;
+    if (values.some((v) => v && `${username}:${password}`.includes(v))) values.push(basicCredentials(username, password));
+  }
+  return {
+    request: resolved,
+    usedSecrets: secrets.map((s) => s.variable),
+    /** Every variable the request used, with its final value. Secret ones are included. */
+    usedVariables: all.map(({ variable, value }) => ({ key: variable.key, value, isSecret: variable.isSecret })),
+    mask: createMask(values),
+  };
 }
 
 function resolveAuth(auth: RunRequest["auth"], fill: (text: string) => string): RunRequest["auth"] {
@@ -75,9 +88,11 @@ function resolveBody(
   }
 }
 
-/** Hides secret values in text that is shown to the user, as typed and as they look inside a URL. */
-function createMask(values: string[]) {
-  const forms = values.flatMap((v) => [v, encodeURIComponent(v), encodeURI(v)]).filter(Boolean);
+export const basicCredentials = (username: string, password: string) => Buffer.from(`${username}:${password}`).toString("base64");
+
+/** Hides secret values in text, as typed and as they look inside a URL, a form or JSON. */
+export function createMask(values: string[]) {
+  const forms = values.flatMap((v) => [v, encodeURIComponent(v), encodeURI(v), new URLSearchParams([["", v]]).toString().slice(1), JSON.stringify(v).slice(1, -1)]).filter(Boolean);
   // Longest first, so that no part of a longer form is left behind.
   forms.sort((a, b) => b.length - a.length);
   return (text: string) => forms.reduce((masked, form) => masked.replaceAll(form, MASK), text);

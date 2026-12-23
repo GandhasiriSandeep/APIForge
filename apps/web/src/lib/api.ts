@@ -98,6 +98,26 @@ export type VersionSummary = SavedRequest["version"] & { commentCount: number };
 export type VersionComment = { id: number; body: string; author: string; isMine: boolean; createdAt: string };
 export type VersionDetails = { number: number; content: RequestContent; comments: VersionComment[] };
 
+export type HistoryEntry = {
+  id: number;
+  method: Method;
+  /** With every variable filled in and secret values masked. */
+  url: string;
+  /** null when no response arrived. */
+  status: number | null;
+  timeMs: number | null;
+  executedAt: string;
+};
+export type HistoryDetails = HistoryEntry & {
+  /** As it was typed, with its {{variables}}. */
+  request: Omit<RunRequest, "environments" | "method"> & { method: Method };
+  leftOut: ("credentials" | "body")[];
+  environments: { scope: Environment["scope"]; name: string }[];
+  /** `value` is null for a secret. */
+  variables: { key: string; value: string | null }[];
+  result: RunResult;
+};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -131,6 +151,12 @@ export const api = {
   devToken: (email: string) => call<{ token: string }>("/dev/token", { body: { email } }),
   me: (token: string) => call<User>("/me", { token }),
   run: (token: string, body: RunRequest, signal: AbortSignal) => call<RunResult>("/runs", { token, body, signal }),
+
+  history: (token: string, before: number | null) =>
+    call<{ entries: HistoryEntry[]; nextBefore: number | null }>(`/history${before === null ? "" : `?before=${before}`}`, { token }),
+  historyEntry: (token: string, id: number) => call<HistoryDetails>(`/history/${id}`, { token }),
+  deleteHistoryEntry: (token: string, id: number) => call<null>(`/history/${id}`, { token, method: "DELETE" }),
+  clearHistory: (token: string) => call<null>("/history", { token, method: "DELETE" }),
 
   teams: (token: string) => call<Team[]>("/teams", { token }),
   team: (token: string, id: number) => call<TeamDetails>(`/teams/${id}`, { token }),

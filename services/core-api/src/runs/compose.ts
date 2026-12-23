@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { basicCredentials } from "./resolve.js";
 
 const pair = z.object({ key: z.string().min(1), value: z.string() });
 
@@ -45,7 +46,7 @@ export function compose(request: RunRequest): WireRequest {
       addDefault("Authorization", `Bearer ${auth.token}`);
       break;
     case "basic":
-      addDefault("Authorization", `Basic ${Buffer.from(`${auth.username}:${auth.password}`).toString("base64")}`);
+      addDefault("Authorization", `Basic ${basicCredentials(auth.username, auth.password)}`);
       break;
     case "apikey":
       if (auth.in === "header") addDefault(auth.key, auth.value);

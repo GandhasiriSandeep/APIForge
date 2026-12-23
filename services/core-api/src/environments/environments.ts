@@ -182,17 +182,18 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
      * The variables for one request, secrets included. The personal environment
      * wins over the team one, and that wins over the global one.
      */
-    async variablesFor(user: User, active: { personalId: number | null; teamId: number | null }): Promise<Map<string, Variable>> {
+    async variablesFor(user: User, chosenIds: { personalId: number | null; teamId: number | null }): Promise<{ variables: Map<string, Variable>; active: ActiveEnvironment[] }> {
       const environments = await visible(pool, user);
       const order = [environments.find((e) => e.scope === "global")];
-      for (const [scope, id] of [["team", active.teamId], ["personal", active.personalId]] as const) {
+      for (const [scope, id] of [["team", chosenIds.teamId], ["personal", chosenIds.personalId]] as const) {
         if (id === null) continue;
         const chosen = environments.find((e) => e.id === id && e.scope === scope);
         if (!chosen) throw notFound();
         order.push(chosen);
       }
 
-      const ids = order.flatMap((e) => (e ? [e.id] : []));
+      const active = order.filter((e) => e !== undefined);
+      const ids = active.map((e) => e.id);
       const stored = await storedVariables(pool, ids);
       const variables = new Map<string, Variable>();
       for (const id of ids) {
@@ -201,7 +202,7 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
           variables.set(v.key, { key: v.key, value, isSecret: v.isSecret, environmentId: id });
         }
       }
-      return variables;
+      return { variables, active: active.map(({ scope, name }) => ({ scope, name })) };
     },
   };
 
@@ -217,4 +218,5 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
     throw new ApiError(400, "invalid_request", `Enter a value for "${variable.key}"`);
   }
 }
+export type ActiveEnvironment = { scope: "personal" | "team" | "global"; name: string };
 export type Environments = ReturnType<typeof createEnvironments>;

@@ -62,6 +62,10 @@ Requests are stored as typed, so a token typed under Auth is visible to everyone
 
 "Import from Postman" reads a collection exported as v2.0 or v2.1, up to 10 MB. Folders, requests, auth and variables come over, and the variables go into a new environment with the same owner. Scripts, form-data and file bodies, OAuth and other unsupported auth do not, and the result lists the requests concerned.
 
+## History
+
+Every request that is sent is kept for 30 days, with its response, the active environments and the variables it used. People see only their own. Secret values are masked, also where the response repeats them, and credentials typed into a request are not kept. Request bodies over 256 KB are left out, longer responses are cut off, and binary responses are not kept. The Core API deletes expired entries every hour.
+
 ## Environments
 
 Write `{{name}}` in a request to use a variable. A person can have one personal and one team environment active at a time, and the global environment always applies. If a variable is in more than one, personal wins over team, and team wins over global.

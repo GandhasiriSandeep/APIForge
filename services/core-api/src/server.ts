@@ -4,6 +4,7 @@ import { createApp, type AppDeps } from "./app.js";
 import { createDevAuth } from "./auth/dev.js";
 import { createSsoVerifier } from "./auth/verifier.js";
 import { loadConfig, type Config } from "./config.js";
+import { deleteExpired } from "./history/history.js";
 import { createSecretBox } from "./environments/secret-box.js";
 
 async function authDeps(auth: Config["auth"]): Promise<Pick<AppDeps, "verify" | "publicConfig" | "issueDevToken">> {
@@ -24,10 +25,22 @@ const server = app.listen(config.port, (err) => {
   logger.info({ port: config.port, authMode: config.auth.mode }, "Core API listening");
 });
 
+async function cleanUp() {
+  try {
+    const deleted = await deleteExpired(pool);
+    if (deleted) logger.info({ deleted }, "Deleted expired history");
+  } catch (err) {
+    logger.error({ err }, "Could not delete expired history");
+  }
+}
+void cleanUp();
+const cleaning = setInterval(cleanUp, 60 * 60 * 1000);
+
 // Kubernetes sends SIGTERM: finish open requests, then let go of MySQL.
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
   process.once(signal, () => {
     logger.info({ signal }, "Shutting down");
+    clearInterval(cleaning);
     server.close(() => void pool.end().then(() => process.exit(0)));
   });
 }

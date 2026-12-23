@@ -89,6 +89,7 @@ test("a cancelled run is cancelled at the runner too", async () => {
     arrived.resolve();
     res.on("close", () => closed.resolve());
   });
+  const before = (await request(target).get("/api/v1/history").set("Authorization", `Bearer ${token}`)).body.entries.length;
   const server = target.listen(0);
   const cancel = new AbortController();
   const running = fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/runs`, {
@@ -102,4 +103,6 @@ test("a cancelled run is cancelled at the runner too", async () => {
   await expect(running).rejects.toThrow();
   await closed.promise;
   server.close();
+  // It may have reached its target, so history has to show it.
+  await expect.poll(async () => (await request(target).get("/api/v1/history").set("Authorization", `Bearer ${token}`)).body.entries.length).toBe(before + 1);
 });

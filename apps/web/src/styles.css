@@ -110,6 +110,13 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 .save-form > p { margin: 10px 0 0; }
 .save-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 
+.history-day h3 { margin: 14px 0 4px; font-size: 12px; color: var(--muted); }
+.side-list .history-entry { display: flex; align-items: baseline; gap: 8px; }
+.history-entry .method, .history-entry .status { flex: none; font-size: 11px; }
+.history-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-title { font-size: 16px; overflow-wrap: anywhere; }
+.history-detail .detail-form { margin-top: 12px; }
+
 .link { padding: 0; color: var(--accent); text-decoration: underline; }
 .versions-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
 .versions-body { display: grid; grid-template-columns: minmax(180px, 260px) minmax(0, 1fr); gap: 16px; }

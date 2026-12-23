@@ -9,8 +9,11 @@ import { CollectionsPanel } from "../collections/CollectionsPanel";
 import { CollectionView } from "../collections/CollectionView";
 import { baselineOf, fromContent } from "../collections/content";
 import { VersionsView } from "../collections/VersionsView";
+import { HistoryPanel } from "../history/HistoryPanel";
+import { HistoryView } from "../history/HistoryView";
 import { api, type RequestContent, type User } from "../lib/api";
 import { RequestEditor } from "../requests/RequestEditor";
+import { fromRunRequest } from "../requests/run-request";
 import { initialTabs, savedAs, tabsReducer } from "../requests/tabs";
 import { TeamsPanel } from "../teams/TeamsPanel";
 import { TeamView } from "../teams/TeamView";
@@ -19,7 +22,7 @@ import { CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, 
 const SECTIONS = [
   { path: "/collections", name: "Collections", Icon: CollectionsIcon },
   { path: "/environments", name: "Environments", Icon: EnvironmentsIcon },
-  { path: "/history", name: "History", Icon: HistoryIcon, about: "The requests you sent in the last 30 days." },
+  { path: "/history", name: "History", Icon: HistoryIcon },
   { path: "/teams", name: "Teams", Icon: TeamsIcon },
   { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon, about: "Collections that other teams have made public." },
 ];
@@ -33,6 +36,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const teamId = Number(useMatch("/teams/:id")?.params.id);
   const collectionId = Number(useMatch("/collections/:id")?.params.id);
   const versionsOf = Number(useMatch("/collections/requests/:id/versions")?.params.id);
+  const historyId = Number(useMatch("/history/:id")?.params.id);
   const open = list.find((e) => e.id === openId);
 
   const [tabs, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
@@ -86,6 +90,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
             path="/collections/*"
             element={<CollectionsPanel token={token} onOpen={openRequest.mutate} openError={openRequest.error?.message ?? null} />}
           />
+          <Route path="/history/*" element={<HistoryPanel token={token} />} />
           <Route path="/teams/*" element={<TeamsPanel token={token} />} />
           {SECTIONS.filter((s) => s.about).map(({ path, name, about }) => (
             <Route
@@ -114,6 +119,17 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
       )}
       {teamId > 0 && <TeamView key={teamId} token={token} teamId={teamId} userId={user.id} />}
       {collectionId > 0 && <CollectionView key={collectionId} token={token} collectionId={collectionId} />}
+      {historyId > 0 && (
+        <HistoryView
+          key={historyId}
+          token={token}
+          entryId={historyId}
+          onOpen={(request) => {
+            dispatch({ type: "openDraft", draft: fromRunRequest(request) });
+            void navigate("/history");
+          }}
+        />
+      )}
       {versionsOf > 0 && (
         <VersionsView
           key={versionsOf}
@@ -128,7 +144,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         token={token}
         tabs={tabs}
         dispatch={dispatch}
-        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0}
+        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0 || historyId > 0}
         environments={list}
         active={active}
         onShowVersions={(id) => void navigate(`/collections/requests/${id}/versions`)}

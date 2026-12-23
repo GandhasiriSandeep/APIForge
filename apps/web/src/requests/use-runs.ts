@@ -1,4 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { historyKey } from "../history/use-history";
 import { api, type RunRequest, type RunResult } from "../lib/api";
 
 export type Run = { state: "sending" } | { state: "done"; result: RunResult } | { state: "failed"; message: string };
@@ -6,6 +8,7 @@ export type Run = { state: "sending" } | { state: "done"; result: RunResult } | 
 /** The latest run of each request tab. A tab has at most one request in flight. */
 export function useRuns(token: string) {
   const [runs, setRuns] = useState<Record<number, Run | undefined>>({});
+  const queryClient = useQueryClient();
   const inFlight = useRef(new Map<number, AbortController>());
 
   useEffect(() => {
@@ -31,6 +34,7 @@ export function useRuns(token: string) {
     if (controller.signal.aborted) return;
     inFlight.current.delete(tabId);
     set(tabId, run);
+    void queryClient.invalidateQueries({ queryKey: historyKey });
   }
 
   /** Cancels the tab's request, if any, and clears its response. */

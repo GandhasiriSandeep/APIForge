@@ -3,6 +3,7 @@ import type { Pool } from "mysql2/promise";
 import { audit } from "../audit.js";
 import type { Environments } from "../environments/environments.js";
 import { ApiError } from "../errors.js";
+import type { History } from "../history/history.js";
 import type { User } from "../users/users.js";
 import { compose, runRequest, type WireRequest } from "./compose.js";
 import { resolveVariables, type Variable } from "./resolve.js";
@@ -10,16 +11,22 @@ import { resolveVariables, type Variable } from "./resolve.js";
 // Longer than the runner's own limit, so that its explanation arrives first.
 const RUNNER_TIMEOUT_MS = 40_000;
 
-type Deps = { pool: Pool; environments: Environments; runnerUrl: string };
+type Deps = { pool: Pool; environments: Environments; history: History; runnerUrl: string };
 
 /** Fills in variables, sends the request through the runner and returns the runner's result. */
-export function runHandler({ pool, environments, runnerUrl }: Deps): RequestHandler {
+export function runHandler({ pool, environments, history, runnerUrl }: Deps): RequestHandler {
   return async (req, res) => {
     const input = runRequest.parse(req.body);
-    const variables = await environments.variablesFor(res.locals.user, input.environments);
-    const { request, usedSecrets, mask } = resolveVariables(input, variables);
+    const { variables, active } = await environments.variablesFor(res.locals.user, input.environments);
+    const { request, usedSecrets, usedVariables, mask } = resolveVariables(input, variables);
     const wire = compose(request);
     await auditSecrets(pool, res.locals.user, usedSecrets, { method: wire.method, host: mask(hostOf(wire.url)) });
+
+    // The request has gone out, so its answer matters more than its place in history.
+    const record = (result: Record<string, unknown>) =>
+      history
+        .record(res.locals.user, { input, url: wire.url, environments: active, variables: usedVariables, result, mask })
+        .catch((err: unknown) => req.log.error({ err }, "Could not record the run in history"));
 
     const cancel = new AbortController();
     res.on("close", () => cancel.abort());
@@ -27,10 +34,16 @@ export function runHandler({ pool, environments, runnerUrl }: Deps): RequestHand
     try {
       result = await callRunner(runnerUrl, wire, AbortSignal.any([cancel.signal, AbortSignal.timeout(RUNNER_TIMEOUT_MS)]));
     } catch (err) {
-      if (cancel.signal.aborted) return; // Nobody is waiting for an answer.
+      if (cancel.signal.aborted) {
+        // Nobody is waiting for an answer, but the request may have reached its target.
+        await record({ outcome: "error", code: "cancelled", message: "Cancelled before the response arrived" });
+        return;
+      }
       req.log.error({ err }, "Runner call failed");
       throw new ApiError(502, "runner_unavailable", "The request runner is not available. Try again in a moment.", { cause: err });
     }
+
+    await record(result);
 
     // These repeat parts of our request, so a secret could show up in them.
     for (const field of ["url", "message"]) {

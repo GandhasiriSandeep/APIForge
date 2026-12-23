@@ -10,7 +10,7 @@ function serve(routes: Record<string, Reply>) {
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const authorization = new Headers(init?.headers).get("authorization");
     calls.push({ path: input, authorization, ...(init?.body ? { body: JSON.parse(init.body as string) } : {}) });
-    const reply = routes[`${init?.method} ${input}`] ?? routes[input] ?? (["environments", "teams", "collections"].some((p) => input === `/api/v1/${p}`) ? { body: [] } : undefined);
+    const reply = routes[`${init?.method} ${input}`] ?? routes[input] ?? (["environments", "teams", "collections"].some((p) => input === `/api/v1/${p}`) ? { body: [] } : input === "/api/v1/history" ? { body: { entries: [], nextBefore: null } } : undefined);
     if (!reply) throw new Error(`Unexpected request to ${input}`);
     if (reply === "never") {
       return new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
@@ -475,4 +475,72 @@ test("a file that cannot be imported says why", async () => {
   expect(calls.some((c) => c.path.endsWith("/import"))).toBe(false);
   await userEvent.upload(screen.getByLabelText("Collection file"), postmanFile("{}"));
   expect(await screen.findByText("This is not a Postman collection.")).toBeTruthy();
+});
+
+const pastRun = {
+  id: 7, method: "POST", url: "https://x.test/orders?page=1", status: 201, timeMs: 42, executedAt: new Date().toISOString(),
+  request: {
+    method: "POST", url: "{{host}}/orders?page=1", headers: [{ key: "X-A", value: "1" }],
+    auth: { type: "bearer", token: "" }, body: { type: "json", content: '{"a":1}' },
+  },
+  leftOut: ["credentials"],
+  environments: [{ scope: "personal", name: "Staging" }],
+  variables: [{ key: "host", value: "https://x.test", isSecret: false }, { key: "token", value: null }],
+  result: answer,
+};
+const { id, method, url, status, timeMs, executedAt } = pastRun;
+const historyRoutes = {
+  "/api/v1/history": { body: { entries: [{ id, method, url, status, timeMs, executedAt }], nextBefore: 7 } },
+  "/api/v1/history?before=7": { body: { entries: [{ id: 5, method: "GET", url: "https://x.test/down", status: null, timeMs: 3, executedAt: "2026-01-02T10:00:00.000Z" }], nextBefore: null } },
+  "/api/v1/history/7": { body: pastRun },
+};
+
+test("history shows what was sent, with which variables, and what came back", async () => {
+  await openEditor(historyRoutes);
+  await userEvent.click(screen.getByRole("link", { name: "History" }));
+  await userEvent.click(await screen.findByRole("link", { name: "POST https://x.test/orders?page=1 201" }));
+  expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
+  expect(await screen.findByText("201 Created")).toBeTruthy();
+  expect(screen.getByText(/Staging/)).toBeTruthy();
+  const variables = screen.getByRole("table", { name: "Variables used" });
+  expect(variables.textContent).toContain("https://x.test");
+  expect(variables.textContent).toContain("Secret, not shown");
+
+  await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+  expect(await screen.findByRole("link", { name: "GET https://x.test/down Failed" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+});
+
+test("a past request opens in a new tab, ready to send again", async () => {
+  await openEditor(historyRoutes);
+  await userEvent.click(screen.getByRole("link", { name: "History" }));
+  await userEvent.click(await screen.findByRole("link", { name: /^POST/ }));
+  expect((await screen.findByText(/credentials/)).textContent).toContain("not kept");
+  await userEvent.click(screen.getByRole("button", { name: "Open in a new tab" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("{{host}}/orders?page=1");
+  expect(screen.getByLabelText<HTMLInputElement>("Parameter 1 key").value).toBe("page");
+  await userEvent.click(screen.getByRole("button", { name: "Body" }));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Request body").value).toBe('{"a":1}');
+});
+
+test("sending a request refreshes history", async () => {
+  await openEditor({ ...historyRoutes, "/api/v1/runs": { body: answer } });
+  await userEvent.click(screen.getByRole("link", { name: "History" }));
+  await screen.findByRole("link", { name: /^POST/ });
+  const loads = () => calls.filter((c) => c.path === "/api/v1/history").length;
+  const before = loads();
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await vi.waitFor(() => expect(loads()).toBe(before + 1));
+});
+
+test("history can be deleted, one request or all of it", async () => {
+  await openEditor({ ...historyRoutes, "DELETE /api/v1/history/7": { body: null }, "DELETE /api/v1/history": { body: null } });
+  await userEvent.click(screen.getByRole("link", { name: "History" }));
+  await userEvent.click(await screen.findByRole("link", { name: /^POST/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Delete from history" }));
+  await vi.waitFor(() => expect(window.location.pathname).toBe("/history"));
+  await userEvent.click(screen.getByRole("button", { name: "Clear history" }));
+  const before = calls.length;
+  await userEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+  await vi.waitFor(() => expect(calls.slice(before).map((c) => c.path)).toContain("/api/v1/history"));
 });
