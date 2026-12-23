@@ -3,6 +3,9 @@ import { baselineOf } from "../collections/content";
 import { SaveForm } from "../collections/SaveForm";
 import { CloseIcon, PlusIcon } from "../layout/icons";
 import { VariablesUsed } from "../environments/VariablesUsed";
+import { LiveStatus } from "../live/LiveStatus";
+import type { LiveAction } from "../live/reducer";
+import type { LiveRequest } from "../live/use-live";
 import type { ActiveEnvironments, Environment } from "../lib/api";
 import { ResponseView } from "../response/ResponseView";
 import { AuthPane } from "./AuthPane";
@@ -22,7 +25,8 @@ type Pane = (typeof HTTP_PANES | typeof GRPC_PANES)[number];
 type Props = {
   token: string;
   tabs: TabsState;
-  dispatch: Dispatch<TabsAction>;
+  dispatch: Dispatch<TabsAction | LiveAction>;
+  live: Record<number, LiveRequest | undefined>;
   /** Hidden rather than removed while something else is open, so that nothing typed is lost. */
   hidden: boolean;
   environments: Environment[];
@@ -30,7 +34,7 @@ type Props = {
   onShowVersions: (requestId: number) => void;
 };
 
-export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatch, hidden, environments, active, onShowVersions }: Props) {
+export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatch, live, hidden, environments, active, onShowVersions }: Props) {
   const [savingId, setSavingId] = useState<number | null>(null);
   const [pane, setPane] = useState<Pane>("Params");
   const [pasted, setPasted] = useState<{ tabId: number; error?: string; warnings?: string[] } | null>(null);
@@ -145,6 +149,9 @@ export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatc
             </button>
             {isChanged && <span className="changed">Unsaved changes</span>}
           </p>
+        )}
+        {request.saved && (
+          <LiveStatus tab={request} request={live[request.saved.requestId]} onAlone={(alone) => dispatch({ type: "setAlone", id: activeId, alone })} />
         )}
         {savingId === activeId && (
           <SaveForm

@@ -14,7 +14,7 @@ test("a request survives being saved and opened again, switched-off rows include
     auth: { ...draft.auth, type: "basic" as const, username: "u", password: "p" },
     body: { ...draft.body, type: "urlencoded" as const, fields: [row("f", "1", false)] },
   };
-  const { id, saved, ...expected } = edited;
+  const { id, saved, alone, live, ...expected } = edited;
   expect(fromContent(toContent(edited))).toEqual(expected);
 });
 

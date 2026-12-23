@@ -110,6 +110,17 @@ export type RequestContent = {
     | { type: "binary"; fileName: string };
   grpc?: GrpcTarget;
 };
+/** The parts of a request that are edited together. The last write to each wins. */
+export type LiveFields = Pick<RequestContent, "method" | "headers" | "auth" | "body"> & { url: Pick<RequestContent, "url" | "params">; grpc: GrpcTarget };
+export type LivePerson = { userId: number; name: string };
+export type LiveMessage =
+  | { type: "opened"; requestId: number; version: number; fields: Partial<LiveFields>; people: LivePerson[] }
+  | { type: "people"; requestId: number; people: LivePerson[] }
+  | { type: "edit"; requestId: number; fields: Partial<LiveFields>; by: LivePerson; mine: boolean }
+  | { type: "saved"; requestId: number; version: number; by: LivePerson }
+  /** The request is gone, or may not be opened or edited. */
+  | { type: "denied"; requestId: number }
+  | { type: "changed"; collectionId: number };
 export type Permission = {
   id: number;
   kind: "user" | "team";

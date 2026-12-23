@@ -207,6 +207,9 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 
 .response { display: flex; flex-direction: column; }
 .response-message { margin: 0 0 8px; overflow-wrap: anywhere; }
+.live-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: light-dark(#1a7a48, #6fd39c); }
+.live-change { font-style: italic; }
 .response-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 8px; }
 .response-bar h2 { margin: 0; }
 .status { font-weight: 700; }

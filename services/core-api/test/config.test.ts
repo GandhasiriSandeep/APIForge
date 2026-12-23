@@ -10,6 +10,7 @@ const sso = {
   JWT_AUDIENCE: "apiforge",
   JWT_JWKS_URL: "https://sso.test/jwks",
   APP_URL: "https://forge.test",
+  REDIS_URL: "rediss://redis.test:6380",
 };
 
 test("accepts a complete SSO configuration", () => {
@@ -50,6 +51,11 @@ test("the auth mode must be chosen explicitly", () => {
 test("the address of the app must be known, except in development", () => {
   expect(loadConfig({ ...base, AUTH_MODE: "dev" }).appUrl).toBe("http://localhost:5173");
   expect(() => loadConfig({ ...sso, APP_URL: undefined })).toThrow(/APP_URL/);
+});
+
+test("several servers need Redis, development does not", () => {
+  expect(() => loadConfig({ ...sso, REDIS_URL: undefined })).toThrow(/REDIS_URL/);
+  expect(loadConfig({ ...base, AUTH_MODE: "dev" }).redisUrl).toBeUndefined();
 });
 
 test("email needs both a server and a sender", () => {

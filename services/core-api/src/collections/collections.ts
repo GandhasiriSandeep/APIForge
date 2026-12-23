@@ -50,7 +50,13 @@ function levelInTeam(role: Role | null, isCreator: boolean) {
 
 const missing = (what: string) => new ApiError(404, "not_found", `That ${what} does not exist or is not shared with you`);
 
-export function createCollections(pool: Pool, environments: Environments) {
+/** Told about every change once it is stored. */
+export type Listener = {
+  changed(collectionId: number): Promise<void>;
+  saved(user: User, requestId: number, version: number, content: RequestContent): Promise<void>;
+};
+
+export function createCollections(pool: Pool, environments: Environments, listener: Listener) {
   /** The one place that decides who sees which collection, and what they may do with it. */
   async function visible(db: Db, user: User, id?: number): Promise<Collection[]> {
     // `permission + 0` is its place in the ENUM, so a higher number allows more.
@@ -155,6 +161,7 @@ export function createCollections(pool: Pool, environments: Environments) {
       await audit(db, user, { action: `collection.${what}_deleted`, entityType: "collection", entityId: collectionId, metadata: { [what]: found.name } });
       await db.execute(`DELETE FROM ${table} WHERE id = ?`, [id]);
     });
+    await listener.changed(collectionId);
   }
 
   async function requireTeamEditor(user: User, teamId: number | null) {
@@ -272,6 +279,7 @@ export function createCollections(pool: Pool, environments: Environments) {
         await audit(db, user, { action: "collection.renamed", entityType: "collection", entityId: id, metadata: { to: name } });
         await db.execute("UPDATE collections SET name = ? WHERE id = ?", [name, id]);
       });
+      await listener.changed(id);
     },
 
     async remove(user: User, id: number) {
@@ -280,6 +288,7 @@ export function createCollections(pool: Pool, environments: Environments) {
         await audit(db, user, { action: "collection.deleted", entityType: "collection", entityId: id });
         await db.execute("DELETE FROM collections WHERE id = ?", [id]);
       });
+      await listener.changed(id);
     },
 
     async addFolder(user: User, collectionId: number, { name, parentId }: z.infer<typeof newFolder>) {
@@ -287,12 +296,15 @@ export function createCollections(pool: Pool, environments: Environments) {
       let depth = 1;
       for (let parent = parentId; parent !== null; parent = await folderIn(pool, collectionId, parent)) depth++;
       if (depth > MAX_FOLDER_DEPTH) throw new ApiError(400, "too_deep", `Folders can be nested ${MAX_FOLDER_DEPTH} levels deep`);
-      return { id: await insertFolder(pool, collectionId, parentId, name) };
+      const id = await insertFolder(pool, collectionId, parentId, name);
+      await listener.changed(collectionId);
+      return { id };
     },
 
     async renameFolder(user: User, id: number, name: string) {
-      await accessVia(pool, user, "folders", id, "edit");
+      const collection = await accessVia(pool, user, "folders", id, "edit");
       await pool.execute("UPDATE folders SET name = ? WHERE id = ?", [name, id]);
+      await listener.changed(collection.id);
     },
 
     /** Also deletes the folders and requests inside. */
@@ -376,6 +388,17 @@ export function createCollections(pool: Pool, environments: Environments) {
       return { id };
     },
 
+    /** Fails for people who cannot open the request. */
+    async liveAccess(user: User, requestId: number) {
+      const { canEdit } = await accessVia(pool, user, "api_definitions", requestId, "read");
+      const [[row]] = await pool.execute<RowDataPacket[]>(
+        "SELECT v.version_number FROM api_definitions d JOIN api_versions v ON v.id = d.current_version_id WHERE d.id = ?",
+        [requestId],
+      );
+      if (!row) throw missing("request");
+      return { canEdit, version: row.version_number as number };
+    },
+
     async requireReadable(user: User, requestId: number) {
       await accessVia(pool, user, "api_definitions", requestId, "read");
     },
@@ -384,6 +407,7 @@ export function createCollections(pool: Pool, environments: Environments) {
       await access(pool, user, collectionId, "edit");
       if (input.folderId !== null) await folderIn(pool, collectionId, input.folderId);
       const id = await transaction(pool, (db) => insertRequest(db, user, collectionId, input));
+      await listener.changed(collectionId);
       return getRequest(user, id);
     },
 
@@ -396,12 +420,16 @@ export function createCollections(pool: Pool, environments: Environments) {
         const versionId = await insertVersion(db, user, id, rows[0]!.latest + 1, input);
         if (input.isBreakingChange) await announceBreakingChange(db, collection.id, versionId);
       });
-      return getRequest(user, id);
+      const saved = await getRequest(user, id);
+      await listener.saved(user, id, saved.version.number, saved.content);
+      await listener.changed(saved.collectionId);
+      return saved;
     },
 
     async renameRequest(user: User, id: number, name: string) {
-      await accessVia(pool, user, "api_definitions", id, "edit");
+      const collection = await accessVia(pool, user, "api_definitions", id, "edit");
       await pool.execute("UPDATE api_definitions SET name = ? WHERE id = ?", [name, id]);
+      await listener.changed(collection.id);
     },
 
     /** Also deletes every version. */

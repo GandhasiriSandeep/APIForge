@@ -8,7 +8,7 @@ import { activityPage, createActivity } from "./audit/activity.js";
 import type { IssueDevToken } from "./auth/dev.js";
 import type { VerifyToken } from "./auth/identity.js";
 import { requireUser } from "./auth/require-user.js";
-import { createCollections } from "./collections/collections.js";
+import { createCollections, type Collections } from "./collections/collections.js";
 import { collectionRoutes } from "./collections/routes.js";
 import { createMarketplace } from "./collections/marketplace.js";
 import { createPermissions } from "./collections/permissions.js";
@@ -19,12 +19,15 @@ import type { SecretBox } from "./environments/secret-box.js";
 import { createHistory } from "./history/history.js";
 import { historyRoutes } from "./history/routes.js";
 import { createChannels } from "./notifications/channels.js";
+import { createLive, type Live } from "./live/live.js";
+import { createMemoryStore, type LiveStore } from "./live/store.js";
 import { createMessenger, type Messenger } from "./notifications/messenger.js";
 import { channelRoutes } from "./notifications/routes.js";
 import { describeHandler } from "./runs/describe.js";
 import { runHandler } from "./runs/runs.js";
 import { teamRoutes } from "./teams/routes.js";
 import { createTeams } from "./teams/teams.js";
+import { syncUser } from "./users/users.js";
 import { errorHandler, notFound } from "./errors.js";
 
 export type AppDeps = {
@@ -40,9 +43,12 @@ export type AppDeps = {
   secrets: SecretBox;
   /** Without it, Slack works and email does not. */
   messenger?: Messenger;
+  /** Without it, live editing only connects people on the same server. */
+  liveStore?: LiveStore;
+  liveHeartbeatMs?: number;
 };
 
-export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl, grpcRunnerUrl, secrets, messenger = createMessenger({}) }: AppDeps) {
+export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl, grpcRunnerUrl, secrets, messenger = createMessenger({}), liveStore = createMemoryStore(), liveHeartbeatMs }: AppDeps) {
   const app = express();
   app.use(helmet());
   app.use(
@@ -92,7 +98,14 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   });
   api.use("/teams/:teamId/channels", channelRoutes(createChannels({ pool, teams, secrets, messenger })));
   const environments = createEnvironments(pool, secrets);
-  const collections = createCollections(pool, environments);
+  const live: Live = createLive({
+    store: liveStore,
+    logger,
+    signIn: async (token) => syncUser(pool, await verify(token)),
+    access: (user, requestId) => collections.liveAccess(user, requestId),
+    heartbeatMs: liveHeartbeatMs,
+  });
+  const collections: Collections = createCollections(pool, environments, live);
   api.use(collectionRoutes(collections, createVersions(pool, collections), createPermissions(pool, collections), createMarketplace(pool, collections)));
   api.use("/environments", environmentRoutes(environments));
   const history = createHistory(pool);
@@ -103,7 +116,8 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
 
   app.use(notFound);
   app.use(errorHandler);
-  return app;
+  /** For the "upgrade" event of the HTTP server, and before it closes. */
+  return Object.assign(app, { handleUpgrade: live.handleUpgrade, closeLive: live.close });
 }
 
 const devTokenBody = z.object({ email: z.email(), name: z.string().trim().min(1).optional() });

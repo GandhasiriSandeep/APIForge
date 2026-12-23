@@ -1,3 +1,4 @@
+import type { LiveState } from "../live/reducer";
 import type { GrpcTarget, SavedRequest } from "../lib/api";
 import { applyParams, readParams, type Param } from "./query";
 
@@ -35,7 +36,14 @@ export type RequestDraft = {
 };
 /** The saved request that a tab shows. `baseline` is its content when last opened or saved. */
 export type SavedAs = { requestId: number; collectionId: number; name: string; version: number; canEdit: boolean; baseline: string };
-export type Tab = RequestDraft & { id: number; saved: SavedAs | null };
+export type Tab = RequestDraft & {
+  id: number;
+  saved: SavedAs | null;
+  /** Whether to keep edits of a saved request out of live editing. */
+  alone: boolean;
+  /** null while not connected to the others. */
+  live: LiveState | null;
+};
 export type TabsState = { tabs: Tab[]; activeId: number; nextId: number };
 
 export type TabsAction =
@@ -43,7 +51,7 @@ export type TabsAction =
   | { type: "select"; id: number }
   | { type: "close"; id: number }
   | { type: "openSaved"; saved: SavedAs; draft: RequestDraft }
-  /** Like openSaved, but in a tab of its own, next to any open edits of the same request. */
+  /** Like openSaved, but in a tab of its own, next to any open edits of the same request and not shared live. */
   | { type: "openVersion"; saved: SavedAs; draft: RequestDraft }
   /** An unsaved request in a tab of its own. */
   | { type: "openDraft"; draft: RequestDraft }
@@ -69,9 +77,9 @@ export function savedAs({ id, collectionId, name, canEdit, version }: SavedReque
   return { requestId: id, collectionId, name, canEdit, version: version.number, baseline };
 }
 
-const blankTab = (id: number): Tab => ({ ...blankDraft(), id, saved: null });
+const blankTab = (id: number): Tab => ({ ...blankDraft(), id, saved: null, alone: false, live: null });
 
-function isUntouched({ id, saved, ...draft }: Tab) {
+function isUntouched({ id, saved, alone, live, ...draft }: Tab) {
   return !saved && JSON.stringify(draft) === JSON.stringify(blankDraft());
 }
 
@@ -101,19 +109,24 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       const saved = action.type === "openDraft" ? null : action.saved;
       const already = action.type === "openSaved" && state.tabs.find((t) => t.saved?.requestId === action.saved.requestId);
       if (already) return { ...state, activeId: already.id };
-      const tab: Tab = { ...action.draft, id: nextId, saved };
+      const tab: Tab = { ...action.draft, id: nextId, saved, alone: action.type === "openVersion", live: null };
       const active = state.tabs.find((t) => t.id === state.activeId)!;
       const tabs = isUntouched(active) ? state.tabs.map((t) => (t === active ? tab : t)) : [...state.tabs, tab];
       return { tabs, activeId: nextId, nextId: nextId + 1 };
     }
     case "markSaved":
-      return { ...state, tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, saved: action.saved } : t)) };
+      return { ...state, tabs: state.tabs.map((t) => (t.id === action.id ? markSaved(t, action.saved) : t)) };
     case "edit":
       return {
         ...state,
         tabs: state.tabs.map((tab) => (tab.id === state.activeId ? edit(tab, action.patch) : tab)),
       };
   }
+}
+
+function markSaved(tab: Tab, saved: SavedAs): Tab {
+  // Saved as a new request, it has nothing to do with the old one any more.
+  return tab.saved?.requestId === saved.requestId ? { ...tab, saved } : { ...tab, saved, alone: false, live: null };
 }
 
 function edit(tab: Tab, patch: Partial<RequestDraft>): Tab {

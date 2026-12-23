@@ -16,7 +16,7 @@ export function toContent(draft: RequestDraft): RequestContent {
   };
 }
 
-function toBodyContent({ type, content, fields, form, fileName }: BodyDraft): RequestContent["body"] {
+export function toBodyContent({ type, content, fields, form, fileName }: BodyDraft): RequestContent["body"] {
   switch (type) {
     case "none":
       return { type };

@@ -33,7 +33,7 @@ pnpm typecheck
 pnpm test
 ```
 
-The Core API tests use the MySQL from `docker compose`. Each test file creates its own database and drops it afterwards. Set `TEST_DATABASE_URL` to use another server.
+The Core API tests use the MySQL from `docker compose`. Each test file creates its own database and drops it afterwards. Set `TEST_DATABASE_URL` to use another server. The tests of live editing also use the Redis from `docker compose`, or `TEST_REDIS_URL`.
 
 ## Change the schema
 
@@ -115,6 +115,14 @@ Admins of a collection can publish it from its page. Everyone who is signed in c
 
 Every request that is sent is kept for 30 days, with its response, the active environments and the variables it used. People see only their own. Secret values are masked, also where the response repeats them, and credentials typed into a request and the contents of files are not kept. Request bodies over 256 KB are left out, longer responses are cut off, and binary responses are not kept. The Core API deletes expired entries every hour.
 
+## Editing together
+
+People who have the same saved request open edit it together: they see who else is there, and each change as it is typed. The method, URL, headers, auth, body and gRPC method are separate parts, and the last write to each wins. Unsaved edits are shared until the last person closes the request, and a new version still takes a save with a comment. Viewers follow along but cannot change anything for others. "Edit on your own" leaves the shared draft.
+
+Credentials typed under Auth or in headers are not shared until someone saves them. Names, folders and versions that others change appear in the sidebar by themselves.
+
+The web app connects to `/api/v1/live` with a WebSocket, so a proxy in front has to allow that and keep connections open for at least 30 seconds without traffic. Several API servers find each other through Redis (`REDIS_URL`), which holds only unsaved drafts and who is present. When Redis is away, everything but live editing keeps working.
+
 ## Environments
 
 Write `{{name}}` in a request to use a variable. A person can have one personal and one team environment active at a time, and the global environment always applies. If a variable is in more than one, personal wins over team, and team wins over global.
@@ -132,12 +140,13 @@ With `AUTH_MODE=sso`, the web app sends people to `SSO_LOGIN_URL?redirect_uri=<a
 ## Deploy
 
 1. Replace the `example.com` values in `deploy/k8s/kustomization.yaml` and `deploy/k8s/ingress.yaml`.
-2. Create the secret the API reads its database address and encryption key from. Keep a copy of the key somewhere safe: without it, stored secret variables cannot be recovered.
+2. Create the secret the API reads its database address, encryption key and Redis address from. Keep a copy of the key somewhere safe: without it, stored secret variables cannot be recovered.
 
    ```sh
    kubectl -n apiforge create secret generic core-api \
      --from-literal=DATABASE_URL='mysql://user:password@host:3306/apiforge' \
-     --from-literal=ENCRYPTION_KEY="$(openssl rand -base64 32)"
+     --from-literal=ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+     --from-literal=REDIS_URL='rediss://user:password@host:6380'
    ```
 
    To send email, add `SMTP_URL` here too, and `MAIL_FROM` in `kustomization.yaml`.

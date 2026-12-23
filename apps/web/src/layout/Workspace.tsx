@@ -13,11 +13,13 @@ import { VersionsView } from "../collections/VersionsView";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { HistoryView } from "../history/HistoryView";
 import { api, type RequestContent, type User } from "../lib/api";
+import { reduceTabs } from "../live/reducer";
+import { useLive } from "../live/use-live";
 import { ListingView } from "../marketplace/ListingView";
 import { MarketplacePanel } from "../marketplace/MarketplacePanel";
 import { RequestEditor } from "../requests/RequestEditor";
 import { fromRunRequest } from "../requests/run-request";
-import { initialTabs, savedAs, tabsReducer } from "../requests/tabs";
+import { initialTabs, savedAs } from "../requests/tabs";
 import { TeamsPanel } from "../teams/TeamsPanel";
 import { TeamView } from "../teams/TeamView";
 import { ActivityIcon, CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
@@ -46,7 +48,8 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const showsAllActivity = useMatch("/activity") !== null && user.isPlatformAdmin;
   const open = list.find((e) => e.id === openId);
 
-  const [tabs, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
+  const [tabs, dispatch] = useReducer(reduceTabs, undefined, initialTabs);
+  const live = useLive(token, user.id, tabs, dispatch);
   const navigate = useNavigate();
   const openRequest = useMutation({
     mutationFn: (id: number) => api.request(token, id),
@@ -163,6 +166,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         token={token}
         tabs={tabs}
         dispatch={dispatch}
+        live={live}
         hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0 || historyId > 0 || listingId > 0 || activityOf > 0 || showsAllActivity}
         environments={list}
         active={active}

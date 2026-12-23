@@ -5,6 +5,7 @@ import { createDevAuth } from "./auth/dev.js";
 import { createSsoVerifier } from "./auth/verifier.js";
 import { loadConfig, type Config } from "./config.js";
 import { deleteExpired } from "./history/history.js";
+import { createRedisStore } from "./live/redis-store.js";
 import { createSecretBox } from "./environments/secret-box.js";
 import { createDispatcher, deleteOldDeliveries } from "./notifications/dispatcher.js";
 import { createMessenger } from "./notifications/messenger.js";
@@ -22,12 +23,15 @@ const logger = pino({ level: config.logLevel });
 const pool = mysql.createPool(config.databaseUrl);
 const secrets = createSecretBox(config.encryptionKey);
 const messenger = createMessenger(config);
-const app = createApp({ pool, logger, runnerUrl: config.runnerUrl, grpcRunnerUrl: config.grpcRunnerUrl, secrets, messenger, ...(await authDeps(config.auth)) });
+const liveStore = config.redisUrl ? createRedisStore(config.redisUrl, { onError: (err) => logger.error({ err }, "Redis failed") }) : undefined;
+const app = createApp({ pool, logger, runnerUrl: config.runnerUrl, grpcRunnerUrl: config.grpcRunnerUrl, secrets, messenger, liveStore, ...(await authDeps(config.auth)) });
 
 const server = app.listen(config.port, (err) => {
   if (err) throw err;
   logger.info({ port: config.port, authMode: config.auth.mode }, "Core API listening");
 });
+
+server.on("upgrade", app.handleUpgrade);
 
 async function cleanUp() {
   try {
@@ -56,6 +60,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) {
     logger.info({ signal }, "Shutting down");
     clearInterval(cleaning);
     clearInterval(notifying);
-    server.close(() => void Promise.resolve(dispatching).then(() => pool.end()).then(() => process.exit(0)));
+    app.closeLive();
+    server.close(() => void Promise.resolve(dispatching).then(() => liveStore?.close()).then(() => pool.end()).then(() => process.exit(0)));
   });
 }

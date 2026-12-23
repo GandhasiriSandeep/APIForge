@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 
@@ -23,7 +23,34 @@ const user = { id: 1, email: "asha@example.com", displayName: "Asha Rao", avatar
 const devConfig = { body: { authMode: "dev" } };
 const unauthenticated = { status: 401, body: { error: { code: "unauthenticated", message: "Your session is not valid." } } };
 
+/** Stands in for the live connection. Tests play the server. */
+class FakeSocket extends EventTarget {
+  static all: FakeSocket[] = [];
+  readyState = 0;
+  sent: any[] = [];
+  constructor(readonly url: string) {
+    super();
+    FakeSocket.all.push(this);
+  }
+  send(text: string) {
+    this.sent.push(JSON.parse(text));
+  }
+  close() {}
+  open() {
+    this.readyState = 1;
+    this.dispatchEvent(new Event("open"));
+  }
+  receive(message: object) {
+    act(() => void this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) })));
+  }
+  drop(code = 1006) {
+    act(() => void this.dispatchEvent(Object.assign(new Event("close"), { code })));
+  }
+}
+
 beforeEach(() => {
+  FakeSocket.all = [];
+  vi.stubGlobal("WebSocket", FakeSocket);
   sessionStorage.clear();
   localStorage.clear();
   window.history.replaceState(null, "", "/");
@@ -887,4 +914,84 @@ test("history shows a gRPC call and opens it again", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Open in a new tab" }));
   expect(screen.getByLabelText<HTMLSelectElement>("gRPC method").value).toBe("acme.Users/Get");
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe('{"id":"7"}');
+});
+
+const ben = { userId: 2, name: "Ben" };
+async function openLive(routes: Record<string, Reply> = {}) {
+  sessionStorage.setItem("apiforge.token", "t");
+  serve({ ...signedIn, "/api/v1/collections": { body: [collection()] }, "/api/v1/requests/20": { body: savedRequest() }, ...routes });
+  render(<App />);
+  await userEvent.click(await screen.findByText("Get order"));
+  await screen.findByText("Version 2");
+  const socket = FakeSocket.all.at(-1)!;
+  socket.open();
+  socket.receive({ type: "ready" });
+  return socket;
+}
+
+test("people who have the same request open see each other and edit together", async () => {
+  const socket = await openLive();
+  expect(new URL(socket.url).pathname).toBe("/api/v1/live");
+  expect(socket.sent).toEqual([{ type: "hello", token: "t" }, { type: "open", requestId: 20 }]);
+  socket.receive({ type: "opened", requestId: 20, version: 2, fields: { method: "PUT" }, people: [{ userId: 1, name: "Asha Rao" }] });
+  expect(screen.getByLabelText<HTMLSelectElement>("Method").value).toBe("PUT");
+  expect(screen.queryByText(/Also here/)).toBeNull();
+
+  socket.receive({ type: "people", requestId: 20, people: [{ userId: 1, name: "Asha Rao" }, ben] });
+  expect(screen.getByText("Also here: Ben")).toBeTruthy();
+  socket.receive({ type: "edit", requestId: 20, fields: { url: { url: "https://x.test/new", params: [] } }, by: ben, mine: false });
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test/new");
+  expect(screen.getByText("Ben changed the URL")).toBeTruthy();
+
+  await userEvent.selectOptions(screen.getByLabelText("Method"), "PATCH");
+  await waitFor(() => expect(socket.sent.at(-1)).toEqual({ type: "edit", requestId: 20, fields: { method: "PATCH" } }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Edit on your own" }));
+  expect(socket.sent.at(-1)).toEqual({ type: "close", requestId: 20 });
+  await userEvent.click(screen.getByRole("button", { name: "Edit together" }));
+  expect(socket.sent.at(-1)).toEqual({ type: "open", requestId: 20 });
+});
+
+test("a version that someone else saves arrives by itself", async () => {
+  const socket = await openLive();
+  socket.receive({ type: "opened", requestId: 20, version: 2, fields: {}, people: [] });
+  serve({
+    ...signedIn, "/api/v1/collections": { body: [collection({ requests: [{ id: 20, folderId: 9, name: "Fetch order", method: "POST", version: 3 }] })] },
+    "/api/v1/requests/20": { body: savedRequest({ content: { ...savedContent, method: "POST" }, version: { ...savedRequest().version, number: 3 } }) },
+  });
+  socket.receive({ type: "saved", requestId: 20, version: 3, by: ben });
+  socket.receive({ type: "changed", collectionId: 3 });
+  expect(await screen.findByText("Version 3")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLSelectElement>("Method").value).toBe("POST");
+  expect(screen.queryByText("Unsaved changes")).toBeNull();
+  expect(await screen.findByText("Fetch order")).toBeTruthy();
+  socket.receive({ type: "changed", collectionId: 99 });
+  expect(calls.filter((c) => c.path === "/api/v1/collections")).toHaveLength(1);
+});
+
+test("a lost connection comes back, but not after the session ended", async () => {
+  const socket = await openLive();
+  vi.useFakeTimers();
+  try {
+    socket.drop();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    const next = FakeSocket.all.at(-1)!;
+    expect(next).not.toBe(socket);
+    next.open();
+    next.receive({ type: "ready" });
+    expect(next.sent).toContainEqual({ type: "open", requestId: 20 });
+    // Failing again right away, it waits longer.
+    next.drop(1012);
+    await act(() => vi.advanceTimersByTimeAsync(900));
+    expect(FakeSocket.all.at(-1)).toBe(next);
+    await act(() => vi.advanceTimersByTimeAsync(1200));
+    const { length } = FakeSocket.all;
+    const last = FakeSocket.all.at(-1)!;
+    expect(last).not.toBe(next);
+    last.drop(4401);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(FakeSocket.all).toHaveLength(length);
+  } finally {
+    vi.useRealTimers();
+  }
 });

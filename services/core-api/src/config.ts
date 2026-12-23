@@ -19,6 +19,8 @@ export type Config = {
   runnerUrl: string;
   grpcRunnerUrl: string;
   encryptionKey: string;
+  /** Connects the servers for live editing. */
+  redisUrl?: string;
   /** Where people open the web app, for links in messages. No slash at the end. */
   appUrl: string;
   slackUrl?: string;
@@ -41,12 +43,14 @@ const common = z.object({
 
 const devSchema = common.extend({
   AUTH_MODE: z.literal("dev"),
+  REDIS_URL: z.url().optional(),
   APP_URL: z.url().default("http://localhost:5173"),
   DEV_JWT_SECRET: z.string().min(32).optional(),
 });
 
 const ssoSchema = common.extend({
   AUTH_MODE: z.literal("sso"),
+  REDIS_URL: z.url(),
   APP_URL: z.url(),
   SSO_LOGIN_URL: z.url(),
   JWT_ISSUER: z.string(),
@@ -76,6 +80,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     runnerUrl: e.RUNNER_URL,
     grpcRunnerUrl: e.GRPC_RUNNER_URL,
     encryptionKey: e.ENCRYPTION_KEY,
+    redisUrl: e.REDIS_URL,
     appUrl: e.APP_URL.replace(/\/+$/, ""),
     slackUrl: e.SLACK_URL,
     email: e.SMTP_URL && e.MAIL_FROM ? { smtpUrl: e.SMTP_URL, from: e.MAIL_FROM } : undefined,
