@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { IssueDevToken } from "./auth/dev.js";
 import type { VerifyToken } from "./auth/identity.js";
 import { requireUser } from "./auth/require-user.js";
+import { runHandler } from "./runs/runs.js";
 import { errorHandler, notFound } from "./errors.js";
 
 export type AppDeps = {
@@ -17,9 +18,10 @@ export type AppDeps = {
   publicConfig: { authMode: "dev" } | { authMode: "sso"; ssoLoginUrl: string };
   /** Only given in dev mode. Without it the dev sign-in endpoint does not exist. */
   issueDevToken?: IssueDevToken;
+  runnerUrl: string;
 };
 
-export function createApp({ pool, logger, verify, publicConfig, issueDevToken }: AppDeps) {
+export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl }: AppDeps) {
   const app = express();
   app.use(helmet());
   app.use(
@@ -54,6 +56,7 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken }:
   api.get("/me", (_req, res) => {
     res.json(res.locals.user);
   });
+  api.post("/runs", runHandler(runnerUrl));
   app.use("/api/v1", requireUser(pool, verify), api);
 
   app.use(notFound);

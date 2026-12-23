@@ -6,6 +6,7 @@ An internal API client and collaboration platform: run, save, version and share 
 | --- | --- |
 | `apps/web` | React 18 web app |
 | `services/core-api` | Express API, plus the MySQL schema in `migrations/` |
+| `services/runner` | Sends the requests people compose. Internal, has no database access |
 | `deploy/k8s` | Kubernetes manifests (Kustomize) |
 
 ## Run it locally
@@ -15,6 +16,7 @@ You need Node 22, pnpm (`corepack enable`) and Docker.
 ```sh
 pnpm install
 cp services/core-api/.env.example services/core-api/.env
+cp services/runner/.env.example services/runner/.env
 docker compose up -d --wait
 pnpm migrate
 pnpm dev
@@ -34,6 +36,12 @@ The Core API tests use the MySQL from `docker compose`. Each test file creates i
 ## Change the schema
 
 Add a new numbered file to `services/core-api/migrations`. Never edit one that has been applied: the migration run stops if it finds a changed file.
+
+## Sending requests
+
+The web app posts a request to `POST /api/v1/runs`. The Core API adds auth and body headers and passes it to the runner, which sends it and returns the response.
+
+The runner refuses private, loopback and cloud metadata addresses, also when a DNS name or a redirect leads there. To let people call APIs on your own network, list the ranges in `OPEN_PRIVATE_CIDRS`, and open them in the NetworkPolicy in `deploy/k8s/runner.yaml` too. A request may take 30 seconds (`TIMEOUT_MS`) and return 5 MB (`MAX_RESPONSE_BYTES`); a longer response is cut off.
 
 ## Sign-in
 

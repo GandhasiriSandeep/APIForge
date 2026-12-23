@@ -1,16 +1,23 @@
 import { useReducer, useState } from "react";
 import { CloseIcon, PlusIcon } from "../layout/icons";
+import { ResponseView } from "../response/ResponseView";
+import { AuthPane } from "./AuthPane";
+import { BodyPane } from "./BodyPane";
 import { ParamTable } from "./ParamTable";
+import { toRunRequest } from "./run-request";
 import { METHODS, initialTabs, tabsReducer, type Method, type RequestDraft } from "./tabs";
+import { useRuns } from "./use-runs";
 
-const PANES = ["Params", "Headers", "Body"] as const;
+const PANES = ["Params", "Auth", "Headers", "Body"] as const;
 
-export function RequestEditor() {
+export function RequestEditor({ token }: { token: string }) {
   const [{ tabs, activeId }, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
   const [pane, setPane] = useState<(typeof PANES)[number]>("Params");
   const request = tabs.find((t) => t.id === activeId)!;
   const edit = (patch: Partial<RequestDraft>) => dispatch({ type: "edit", patch });
-  const counts = { Params: request.params.length, Headers: request.headers.length, Body: 0 };
+  const { runs, send, clear } = useRuns(token);
+  const run = runs[activeId];
+  const counts = { Params: request.params.length, Headers: request.headers.length, Auth: 0, Body: 0 };
 
   return (
     <main className="editor">
@@ -22,10 +29,14 @@ export function RequestEditor() {
               <button aria-current={tab.id === activeId} title={title} onClick={() => dispatch({ type: "select", id: tab.id })}>
                 <span className="method" data-method={tab.method}>
                   {tab.method}
-                </span>
+                </span>{" "}
                 <span className="request-tab-title">{title}</span>
               </button>
-              <button className="icon-button" aria-label={`Close ${title}`} onClick={() => dispatch({ type: "close", id: tab.id })}>
+              <button className="icon-button" aria-label={`Close ${title}`} onClick={() => {
+                  clear(tab.id);
+                  dispatch({ type: "close", id: tab.id });
+                }}
+              >
                 <CloseIcon />
               </button>
             </div>
@@ -36,17 +47,29 @@ export function RequestEditor() {
         </button>
       </div>
 
-      <div className="urlbar">
+      <form
+        className="urlbar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (request.url.trim()) void send(activeId, toRunRequest(request));
+        }}
+      >
         <select className="method" data-method={request.method} aria-label="Method" value={request.method} onChange={(e) => edit({ method: e.target.value as Method })}>
           {METHODS.map((m) => (
             <option key={m}>{m}</option>
           ))}
         </select>
         <input aria-label="Request URL" placeholder="Enter a URL" spellCheck={false} value={request.url} onChange={(e) => edit({ url: e.target.value })} />
-        <button className="button primary" disabled title="Sending requests is not available yet">
-          Send
-        </button>
-      </div>
+        {run?.state === "sending" ? (
+          <button key="cancel" type="button" className="button" onClick={() => clear(activeId)}>
+            Cancel
+          </button>
+        ) : (
+          <button key="send" className="button primary" disabled={!request.url.trim()}>
+            Send
+          </button>
+        )}
+      </form>
 
       <section className="request-details" aria-label="Request">
         <div className="panes">
@@ -59,15 +82,11 @@ export function RequestEditor() {
         </div>
         {pane === "Params" && <ParamTable key={activeId} noun="Parameter" rows={request.params} onChange={(params) => edit({ params })} />}
         {pane === "Headers" && <ParamTable key={activeId} noun="Header" rows={request.headers} onChange={(headers) => edit({ headers })} />}
-        {pane === "Body" && (
-          <textarea aria-label="Request body" placeholder="Request body" spellCheck={false} value={request.body} onChange={(e) => edit({ body: e.target.value })} />
-        )}
+        {pane === "Auth" && <AuthPane auth={request.auth} onChange={(auth) => edit({ auth })} />}
+        {pane === "Body" && <BodyPane key={activeId} body={request.body} onChange={(body) => edit({ body })} />}
       </section>
 
-      <section className="response" aria-label="Response">
-        <h2>Response</h2>
-        <p className="muted">Responses will appear here once sending is available.</p>
-      </section>
+      <ResponseView key={activeId} run={run} />
     </main>
   );
 }

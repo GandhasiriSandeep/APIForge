@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { loadConfig } from "../src/config.js";
 
-const base = { DATABASE_URL: "mysql://u:p@h/db" };
+const base = { DATABASE_URL: "mysql://u:p@h/db", RUNNER_URL: "http://runner" };
 const sso = {
   ...base,
   AUTH_MODE: "sso",

@@ -44,3 +44,11 @@ test("the URL and the params table stay in step", () => {
   s = tabsReducer(s, { type: "edit", patch: { params: [{ key: "page", value: "2", enabled: true }] } });
   expect(s.tabs[0]!.url).toBe("/orders?page=2");
 });
+
+test("a closed tab's id is never used again", () => {
+  let s = open(2);
+  const closed = s.activeId;
+  s = tabsReducer(s, { type: "close", id: closed });
+  s = tabsReducer(s, { type: "open" });
+  expect(s.activeId).not.toBe(closed);
+});

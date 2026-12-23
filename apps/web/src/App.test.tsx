@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 
-type Reply = { status?: number; body: unknown };
+type Reply = { status?: number; body: unknown } | "never";
 let calls: { path: string; authorization: string | null }[];
 
 function serve(routes: Record<string, Reply>) {
@@ -11,6 +11,9 @@ function serve(routes: Record<string, Reply>) {
     calls.push({ path: input, authorization: new Headers(init?.headers).get("authorization") });
     const reply = routes[input];
     if (!reply) throw new Error(`Unexpected request to ${input}`);
+    if (reply === "never") {
+      return new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
+    }
     return new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
   });
 }
@@ -90,4 +93,65 @@ test("moving between sections keeps the request being edited", async () => {
   expect(screen.getByRole("heading", { name: "History" })).toBeTruthy();
   expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test/orders?page=1");
   expect(screen.getByLabelText<HTMLInputElement>("Parameter 1 key").value).toBe("page");
+});
+
+const signedIn = { "/api/v1/me": { body: user } };
+const answer = {
+  outcome: "response", status: 201, statusText: "Created", headers: [{ key: "x-id", value: "7" }],
+  body: { encoding: "utf8", data: '{"ok":true}' }, truncated: false, sizeBytes: 11, timeMs: 42, url: "https://x.test/", redirects: 0,
+};
+async function openEditor(routes: Record<string, Reply>) {
+  sessionStorage.setItem("apiforge.token", "t");
+  serve({ ...signedIn, ...routes });
+  render(<App />);
+  await userEvent.type(await screen.findByLabelText("Request URL"), "https://x.test");
+}
+
+test("Send shows the status, time, size, body and headers", async () => {
+  await openEditor({ "/api/v1/runs": { body: answer } });
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("201 Created")).toBeTruthy();
+  expect(screen.getByText("42 ms")).toBeTruthy();
+  expect(screen.getByText("11 B")).toBeTruthy();
+  expect(screen.getByLabelText("Response body").textContent).toBe('{\n  "ok": true\n}');
+  await userEvent.click(screen.getByRole("button", { name: "Raw" }));
+  expect(screen.getByLabelText("Response body").textContent).toBe('{"ok":true}');
+  await userEvent.click(screen.getByRole("button", { name: /Response headers/ }));
+  expect(screen.getByText("x-id")).toBeTruthy();
+});
+
+test("Enter in the URL field sends", async () => {
+  await openEditor({ "/api/v1/runs": { body: answer } });
+  await userEvent.type(screen.getByLabelText("Request URL"), "{Enter}");
+  expect(await screen.findByText("201 Created")).toBeTruthy();
+});
+
+test("a target that fails shows why", async () => {
+  await openEditor({ "/api/v1/runs": { body: { outcome: "error", code: "host_not_found", message: "Could not find that host.", timeMs: 3 } } });
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("Could not find that host.")).toBeTruthy();
+});
+
+test("an expired session on Send keeps the request on screen", async () => {
+  await openEditor({ "/api/v1/runs": unauthenticated });
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("Your session is not valid.")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test");
+});
+
+test("Cancel stops a request", async () => {
+  await openEditor({ "/api/v1/runs": "never" });
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+  expect(await screen.findByRole("button", { name: "Send" })).toBeTruthy();
+});
+
+test("each tab keeps its own response", async () => {
+  await openEditor({ "/api/v1/runs": { body: answer } });
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("201 Created");
+  await userEvent.click(screen.getByRole("button", { name: "New request" }));
+  expect(screen.queryByText("201 Created")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /^GET https/ }));
+  expect(screen.getByText("201 Created")).toBeTruthy();
 });

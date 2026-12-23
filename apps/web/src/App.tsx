@@ -19,7 +19,9 @@ export function App() {
 
 function Session() {
   const [token, setToken] = useState(loadToken);
-  const me = useQuery({ queryKey: ["me", token], queryFn: () => api.me(token!), enabled: token !== null });
+  // Checked once per sign-in. A background check that found an expired session
+  // would close the workspace and lose unsaved requests.
+  const me = useQuery({ queryKey: ["me", token], queryFn: () => api.me(token!), enabled: token !== null, staleTime: Infinity });
 
   function changeToken(next: string | null) {
     saveToken(next);
@@ -32,7 +34,7 @@ function Session() {
   }, [expired]);
 
   if (token === null || expired) return <SignIn onToken={changeToken} />;
-  if (me.data) return <Workspace user={me.data} onSignOut={() => changeToken(null)} />;
+  if (me.data) return <Workspace user={me.data} token={token} onSignOut={() => changeToken(null)} />;
   if (me.isError) {
     return (
       <main className="signin">

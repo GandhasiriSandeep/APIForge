@@ -4,11 +4,15 @@ namespace: apiforge
 resources:
   - namespace.yaml
   - core-api.yaml
+  - runner.yaml
   - web.yaml
   - ingress.yaml
 images:
   - name: apiforge/core-api
     newName: registry.example.com/apiforge/core-api
+    newTag: "0.1.0"
+  - name: apiforge/runner
+    newName: registry.example.com/apiforge/runner
     newTag: "0.1.0"
   - name: apiforge/web
     newName: registry.example.com/apiforge/web
@@ -16,6 +20,7 @@ images:
 configMapGenerator:
   - name: core-api
     literals:
+      - RUNNER_URL=http://runner
       - AUTH_MODE=sso
       - SSO_LOGIN_URL=https://sso.example.com/login
       - JWT_ISSUER=https://sso.example.com

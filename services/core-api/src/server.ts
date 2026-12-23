@@ -16,7 +16,7 @@ async function authDeps(auth: Config["auth"]): Promise<Pick<AppDeps, "verify" | 
 const config = loadConfig(process.env);
 const logger = pino({ level: config.logLevel });
 const pool = mysql.createPool(config.databaseUrl);
-const app = createApp({ pool, logger, ...(await authDeps(config.auth)) });
+const app = createApp({ pool, logger, runnerUrl: config.runnerUrl, ...(await authDeps(config.auth)) });
 
 const server = app.listen(config.port, (err) => {
   if (err) throw err;

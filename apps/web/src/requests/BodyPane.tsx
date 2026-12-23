@@ -1,0 +1,21 @@
+import { ParamTable } from "./ParamTable";
+import type { BodyDraft, BodyType } from "./tabs";
+
+export function BodyPane({ body, onChange }: { body: BodyDraft; onChange: (body: BodyDraft) => void }) {
+  return (
+    <>
+      <div className="type-row">
+        <select aria-label="Body type" value={body.type} onChange={(e) => onChange({ ...body, type: e.target.value as BodyType })}>
+          <option value="none">No body</option>
+          <option value="json">JSON</option>
+          <option value="raw">Text</option>
+          <option value="urlencoded">Form (URL-encoded)</option>
+        </select>
+      </div>
+      {(body.type === "json" || body.type === "raw") && (
+        <textarea aria-label="Request body" spellCheck={false} value={body.content} onChange={(e) => onChange({ ...body, content: e.target.value })} />
+      )}
+      {body.type === "urlencoded" && <ParamTable noun="Field" rows={body.fields} onChange={(fields) => onChange({ ...body, fields })} />}
+    </>
+  );
+}

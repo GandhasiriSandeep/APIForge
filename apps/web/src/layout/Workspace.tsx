@@ -11,7 +11,7 @@ const SECTIONS = [
   { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon, about: "Collections that other teams have made public." },
 ];
 
-export function Workspace({ user, onSignOut }: { user: User; onSignOut: () => void }) {
+export function Workspace({ user, token, onSignOut }: { user: User; token: string; onSignOut: () => void }) {
   return (
     <div className="workspace">
       <header className="topbar">
@@ -51,7 +51,7 @@ export function Workspace({ user, onSignOut }: { user: User; onSignOut: () => vo
         </Routes>
       </aside>
       {/* Outside the routes, so switching section never loses an open request. */}
-      <RequestEditor />
+      <RequestEditor token={token} />
     </div>
   );
 }
