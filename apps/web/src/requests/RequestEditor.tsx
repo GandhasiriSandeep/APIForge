@@ -1,4 +1,6 @@
-import { useReducer, useState } from "react";
+import { useState, type Dispatch } from "react";
+import { baselineOf } from "../collections/content";
+import { SaveForm } from "../collections/SaveForm";
 import { CloseIcon, PlusIcon } from "../layout/icons";
 import { VariablesUsed } from "../environments/VariablesUsed";
 import type { ActiveEnvironments, Environment } from "../lib/api";
@@ -7,33 +9,36 @@ import { AuthPane } from "./AuthPane";
 import { BodyPane } from "./BodyPane";
 import { ParamTable } from "./ParamTable";
 import { toRunRequest } from "./run-request";
-import { METHODS, initialTabs, tabsReducer, type Method, type RequestDraft } from "./tabs";
+import { METHODS, savedAs, type Method, type RequestDraft, type TabsAction, type TabsState } from "./tabs";
 import { useRuns } from "./use-runs";
 
 const PANES = ["Params", "Auth", "Headers", "Body"] as const;
 
 type Props = {
   token: string;
+  tabs: TabsState;
+  dispatch: Dispatch<TabsAction>;
   /** Hidden rather than removed while something else is open, so that nothing typed is lost. */
   hidden: boolean;
   environments: Environment[];
   active: ActiveEnvironments;
 };
 
-export function RequestEditor({ token, hidden, environments, active }: Props) {
-  const [{ tabs, activeId }, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
+export function RequestEditor({ token, tabs: { tabs, activeId }, dispatch, hidden, environments, active }: Props) {
+  const [savingId, setSavingId] = useState<number | null>(null);
   const [pane, setPane] = useState<(typeof PANES)[number]>("Params");
   const request = tabs.find((t) => t.id === activeId)!;
   const edit = (patch: Partial<RequestDraft>) => dispatch({ type: "edit", patch });
   const { runs, send, clear } = useRuns(token);
   const run = runs[activeId];
+  const isChanged = request.saved !== null && baselineOf(request) !== request.saved.baseline;
   const counts = { Params: request.params.length, Headers: request.headers.length, Auth: 0, Body: 0 };
 
   return (
     <main className="editor" hidden={hidden}>
       <div className="request-tabs">
         {tabs.map((tab) => {
-          const title = tab.url || "Untitled request";
+          const title = tab.saved?.name || tab.url || "Untitled request";
           return (
             <div key={tab.id} className="request-tab" data-active={tab.id === activeId}>
               <button aria-current={tab.id === activeId} title={title} onClick={() => dispatch({ type: "select", id: tab.id })}>
@@ -79,7 +84,30 @@ export function RequestEditor({ token, hidden, environments, active }: Props) {
             Send
           </button>
         )}
+        <button type="button" className="button" aria-expanded={savingId === activeId} onClick={() => setSavingId(activeId)}>
+          Save
+        </button>
       </form>
+      <div className="save-area">
+        {request.saved && (
+          <p className="muted">
+            <strong>{request.saved.name}</strong> <span>Version {request.saved.version}</span>
+            {isChanged && <span className="changed">Unsaved changes</span>}
+          </p>
+        )}
+        {savingId === activeId && (
+          <SaveForm
+            key={activeId}
+            token={token}
+            tab={request}
+            onSaved={(saved, baseline) => {
+              dispatch({ type: "markSaved", id: activeId, saved: savedAs(saved, baseline) });
+              setSavingId(null);
+            }}
+            onClose={() => setSavingId(null)}
+          />
+        )}
+      </div>
       <VariablesUsed draft={request} environments={environments} active={active} />
 
       <section className="request-details" aria-label="Request">

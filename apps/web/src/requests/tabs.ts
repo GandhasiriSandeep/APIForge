@@ -1,3 +1,4 @@
+import type { SavedRequest } from "../lib/api";
 import { applyParams, readParams, type Param } from "./query";
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
@@ -27,18 +28,21 @@ export type RequestDraft = {
   auth: AuthDraft;
   body: BodyDraft;
 };
-export type Tab = RequestDraft & { id: number };
+/** The saved request that a tab shows. `baseline` is its content when last opened or saved. */
+export type SavedAs = { requestId: number; collectionId: number; name: string; version: number; canEdit: boolean; baseline: string };
+export type Tab = RequestDraft & { id: number; saved: SavedAs | null };
 export type TabsState = { tabs: Tab[]; activeId: number; nextId: number };
 
 export type TabsAction =
   | { type: "open" }
   | { type: "select"; id: number }
   | { type: "close"; id: number }
+  | { type: "openSaved"; saved: SavedAs; draft: RequestDraft }
+  | { type: "markSaved"; id: number; saved: SavedAs }
   | { type: "edit"; patch: Partial<RequestDraft> };
 
-function blankTab(id: number): Tab {
+export function blankDraft(): RequestDraft {
   return {
-    id,
     method: "GET",
     url: "",
     params: [],
@@ -46,6 +50,16 @@ function blankTab(id: number): Tab {
     auth: { type: "none", token: "", username: "", password: "", key: "", value: "", in: "header" },
     body: { type: "none", content: "", fields: [] },
   };
+}
+
+export function savedAs({ id, collectionId, name, canEdit, version }: SavedRequest, baseline: string): SavedAs {
+  return { requestId: id, collectionId, name, canEdit, version: version.number, baseline };
+}
+
+const blankTab = (id: number): Tab => ({ ...blankDraft(), id, saved: null });
+
+function isUntouched({ id, saved, ...draft }: Tab) {
+  return !saved && JSON.stringify(draft) === JSON.stringify(blankDraft());
 }
 
 export function initialTabs(): TabsState {
@@ -68,6 +82,16 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       const neighbour = tabs[Math.min(index, tabs.length - 1)]!;
       return { ...state, tabs, activeId: neighbour.id };
     }
+    case "openSaved": {
+      const already = state.tabs.find((t) => t.saved?.requestId === action.saved.requestId);
+      if (already) return { ...state, activeId: already.id };
+      const tab: Tab = { ...action.draft, id: nextId, saved: action.saved };
+      const active = state.tabs.find((t) => t.id === state.activeId)!;
+      const tabs = isUntouched(active) ? state.tabs.map((t) => (t === active ? tab : t)) : [...state.tabs, tab];
+      return { tabs, activeId: nextId, nextId: nextId + 1 };
+    }
+    case "markSaved":
+      return { ...state, tabs: state.tabs.map((t) => (t.id === action.id ? { ...t, saved: action.saved } : t)) };
     case "edit":
       return {
         ...state,

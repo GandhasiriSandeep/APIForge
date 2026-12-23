@@ -11,7 +11,7 @@ function activeRows(rows: Param[]) {
   return rows.filter((r) => r.enabled && r.key).map(({ key, value }) => ({ key, value }));
 }
 
-function toAuth(auth: AuthDraft): RunRequest["auth"] {
+export function toAuth(auth: AuthDraft): RunRequest["auth"] {
   switch (auth.type) {
     case "none":
       return { type: "none" };

@@ -52,3 +52,31 @@ test("a closed tab's id is never used again", () => {
   s = tabsReducer(s, { type: "open" });
   expect(s.activeId).not.toBe(closed);
 });
+
+const savedRequest = (requestId: number) => ({
+  type: "openSaved" as const,
+  saved: { requestId, collectionId: 1, name: "Get order", version: 1, canEdit: true, baseline: "" },
+  draft: { ...draftOf(initialTabs()), url: "/orders" },
+});
+const draftOf = (s: TabsState) => {
+  const { id, saved, ...draft } = s.tabs[0]!;
+  return draft;
+};
+
+test("opening a saved request reuses an untouched tab, otherwise adds one", () => {
+  let s = tabsReducer(initialTabs(), savedRequest(5));
+  expect(s.tabs).toHaveLength(1);
+  expect(s.tabs[0]).toMatchObject({ url: "/orders", saved: { requestId: 5 } });
+  s = tabsReducer(s, savedRequest(6));
+  expect(s.tabs).toHaveLength(2);
+  expect(s.activeId).toBe(s.tabs[1]!.id);
+});
+
+test("a saved request that is already open is shown, with its unsaved edits", () => {
+  let s = tabsReducer(initialTabs(), savedRequest(5));
+  s = tabsReducer(s, { type: "edit", patch: { url: "/edited" } });
+  s = tabsReducer(s, { type: "open" });
+  s = tabsReducer(s, savedRequest(5));
+  expect(s.tabs).toHaveLength(2);
+  expect(s.tabs.find((t) => t.id === s.activeId)!.url).toBe("/edited");
+});

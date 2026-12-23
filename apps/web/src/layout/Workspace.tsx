@@ -1,17 +1,22 @@
-import { useState } from "react";
-import { Navigate, NavLink, Route, Routes, useMatch } from "react-router";
+import { useMutation } from "@tanstack/react-query";
+import { useReducer, useState } from "react";
+import { Navigate, NavLink, Route, Routes, useMatch, useNavigate } from "react-router";
 import { EnvironmentEditor, type EnvironmentDraft } from "../environments/EnvironmentEditor";
 import { EnvironmentPicker } from "../environments/EnvironmentPicker";
 import { EnvironmentsPanel } from "../environments/EnvironmentsPanel";
 import { useActiveEnvironments, useEnvironments } from "../environments/use-environments";
-import type { User } from "../lib/api";
+import { CollectionsPanel } from "../collections/CollectionsPanel";
+import { CollectionView } from "../collections/CollectionView";
+import { baselineOf, fromContent } from "../collections/content";
+import { api, type User } from "../lib/api";
 import { RequestEditor } from "../requests/RequestEditor";
+import { initialTabs, savedAs, tabsReducer } from "../requests/tabs";
 import { TeamsPanel } from "../teams/TeamsPanel";
 import { TeamView } from "../teams/TeamView";
 import { CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
 
 const SECTIONS = [
-  { path: "/collections", name: "Collections", Icon: CollectionsIcon, about: "Saved requests, grouped in folders and shared with your team." },
+  { path: "/collections", name: "Collections", Icon: CollectionsIcon },
   { path: "/environments", name: "Environments", Icon: EnvironmentsIcon },
   { path: "/history", name: "History", Icon: HistoryIcon, about: "The requests you sent in the last 30 days." },
   { path: "/teams", name: "Teams", Icon: TeamsIcon },
@@ -25,7 +30,19 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const [drafts, setDrafts] = useState<Record<number, EnvironmentDraft | undefined>>({});
   const openId = Number(useMatch("/environments/:id")?.params.id);
   const teamId = Number(useMatch("/teams/:id")?.params.id);
+  const collectionId = Number(useMatch("/collections/:id")?.params.id);
   const open = list.find((e) => e.id === openId);
+
+  const [tabs, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
+  const navigate = useNavigate();
+  const openRequest = useMutation({
+    mutationFn: (id: number) => api.request(token, id),
+    onSuccess: (request) => {
+      const draft = fromContent(request.content);
+      dispatch({ type: "openSaved", saved: savedAs(request, baselineOf(draft)), draft });
+      void navigate("/collections");
+    },
+  });
 
   return (
     <div className="workspace">
@@ -54,6 +71,10 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
             path="/environments/*"
             element={<EnvironmentsPanel token={token} user={user} environments={environments} hasDraft={(id) => drafts[id] !== undefined} />}
           />
+          <Route
+            path="/collections/*"
+            element={<CollectionsPanel token={token} onOpen={openRequest.mutate} openError={openRequest.error?.message ?? null} />}
+          />
           <Route path="/teams/*" element={<TeamsPanel token={token} />} />
           {SECTIONS.filter((s) => s.about).map(({ path, name, about }) => (
             <Route
@@ -81,7 +102,8 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         />
       )}
       {teamId > 0 && <TeamView key={teamId} token={token} teamId={teamId} userId={user.id} />}
-      <RequestEditor token={token} hidden={open !== undefined || teamId > 0} environments={list} active={active} />
+      {collectionId > 0 && <CollectionView key={collectionId} token={token} collectionId={collectionId} />}
+      <RequestEditor token={token} tabs={tabs} dispatch={dispatch} hidden={open !== undefined || teamId > 0 || collectionId > 0} environments={list} active={active} />
     </div>
   );
 }

@@ -4,17 +4,20 @@ const pair = z.object({ key: z.string().min(1), value: z.string() });
 
 const activeId = z.number().int().nullable().default(null);
 
+export const methodSchema = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+export const authSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("none") }),
+  z.object({ type: z.literal("bearer"), token: z.string() }),
+  z.object({ type: z.literal("basic"), username: z.string(), password: z.string() }),
+  z.object({ type: z.literal("apikey"), key: z.string().min(1), value: z.string(), in: z.enum(["header", "query"]) }),
+]);
+
 /** A request as edited in the web app, with auth and body still in structured form. */
 export const runRequest = z.object({
-  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]),
+  method: methodSchema,
   url: z.string().trim().min(1),
   headers: z.array(pair),
-  auth: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("none") }),
-    z.object({ type: z.literal("bearer"), token: z.string() }),
-    z.object({ type: z.literal("basic"), username: z.string(), password: z.string() }),
-    z.object({ type: z.literal("apikey"), key: z.string().min(1), value: z.string(), in: z.enum(["header", "query"]) }),
-  ]),
+  auth: authSchema,
   body: z.discriminatedUnion("type", [
     z.object({ type: z.literal("none") }),
     z.object({ type: z.literal("json"), content: z.string() }),

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { environmentsKey } from "../environments/use-environments";
 import { ConfirmButton } from "../layout/ConfirmButton";
+import { NameForm } from "../layout/NameForm";
 import { api, type Member, type Role, type TeamDetails } from "../lib/api";
 import { teamKey, teamsKey } from "./use-teams";
 
@@ -53,7 +54,11 @@ function Team({ token, team, userId }: { token: string; team: TeamDetails; userI
 
   return (
     <>
-      <TeamName key={team.name} name={team.name} editable={isManager} busy={busy} onRename={(name) => change.mutate(() => api.renameTeam(token, team.id, name).then(reload))} />
+      {isManager ? (
+        <NameForm key={team.name} label="Team name" name={team.name} maxLength={100} busy={busy} onRename={(name) => change.mutate(() => api.renameTeam(token, team.id, name).then(reload))} />
+      ) : (
+        <h1>{team.name}</h1>
+      )}
       {error && <p role="alert">{error.message}</p>}
 
       <h2>People</h2>
@@ -111,25 +116,6 @@ function Team({ token, team, userId }: { token: string; team: TeamDetails; userI
         {isOwner && <ConfirmButton label="Delete team" confirmLabel={`Delete ${team.name}`} disabled={busy} onConfirm={() => leave.mutate(() => api.deleteTeam(token, team.id))} />}
       </div>
     </>
-  );
-}
-
-function TeamName({ name, editable, busy, onRename }: { name: string; editable: boolean; busy: boolean; onRename: (name: string) => void }) {
-  const [draft, setDraft] = useState(name);
-  if (!editable) return <h1>{name}</h1>;
-  return (
-    <form
-      className="detail-title"
-      onSubmit={(e) => {
-        e.preventDefault();
-        onRename(draft);
-      }}
-    >
-      <input aria-label="Team name" required maxLength={100} value={draft} onChange={(e) => setDraft(e.target.value)} />
-      <button className="button" disabled={busy || draft.trim() === name}>
-        Rename
-      </button>
-    </form>
   );
 }
 

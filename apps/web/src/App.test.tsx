@@ -10,7 +10,7 @@ function serve(routes: Record<string, Reply>) {
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const authorization = new Headers(init?.headers).get("authorization");
     calls.push({ path: input, authorization, ...(init?.body ? { body: JSON.parse(init.body as string) } : {}) });
-    const reply = routes[`${init?.method} ${input}`] ?? routes[input] ?? (input === "/api/v1/environments" || input === "/api/v1/teams" ? { body: [] } : undefined);
+    const reply = routes[`${init?.method} ${input}`] ?? routes[input] ?? (["environments", "teams", "collections"].some((p) => input === `/api/v1/${p}`) ? { body: [] } : undefined);
     if (!reply) throw new Error(`Unexpected request to ${input}`);
     if (reply === "never") {
       return new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
@@ -297,4 +297,95 @@ test("a member sees the team and can only leave it", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Leave Payments" }));
   await vi.waitFor(() => expect(screen.queryByText("ben@example.com")).toBeNull());
   expect(calls.some((c) => c.path === "/api/v1/teams/7/members/1")).toBe(true);
+});
+
+const savedContent = {
+  method: "GET", url: "https://x.test/orders", params: [], headers: [], auth: { type: "none" }, body: { type: "none" },
+};
+const collection = (over: object = {}) => ({
+  id: 3, name: "Orders", teamId: null, teamName: null, canEdit: true,
+  folders: [{ id: 8, parentId: null, name: "Admin" }, { id: 9, parentId: 8, name: "Refunds" }],
+  requests: [{ id: 20, folderId: 9, name: "Get order", method: "GET", version: 2 }],
+  ...over,
+});
+const savedRequest = (over: object = {}) => ({
+  id: 20, collectionId: 3, name: "Get order", canEdit: true, content: savedContent,
+  version: { number: 2, comment: "c", isBreakingChange: false, createdBy: "Asha", createdAt: "2026-12-23T00:00:00.000Z" }, ...over,
+});
+
+test("a request is saved into a folder with a comment", async () => {
+  await openEditor({
+    "/api/v1/collections": { body: [collection()] },
+    "POST /api/v1/collections/3/requests": { status: 201, body: savedRequest({ id: 21, name: "Ping", version: { ...savedRequest().version, number: 1 } }) },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await userEvent.type(screen.getByLabelText("Request name"), "Ping");
+  await userEvent.selectOptions(screen.getByLabelText("Save in"), "Orders / Admin / Refunds");
+  await userEvent.click(screen.getByRole("button", { name: "Save request" }));
+  expect(await screen.findByText("Version 1")).toBeTruthy();
+  const call = calls.find((c) => c.path === "/api/v1/collections/3/requests")!;
+  expect(call.body).toMatchObject({ name: "Ping", folderId: 9, comment: "First version", content: { method: "GET", url: "https://x.test" } });
+  expect(screen.queryByLabelText("Request name")).toBeNull();
+});
+
+test("a saved request opens from the tree, and a change is saved as a new version", async () => {
+  await openEditor({
+    "/api/v1/collections": { body: [collection()] },
+    "/api/v1/requests/20": { body: savedRequest() },
+    "POST /api/v1/requests/20/versions": { status: 201, body: savedRequest({ content: { ...savedContent, method: "PUT" }, version: { ...savedRequest().version, number: 3 } }) },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "GET Get order" }));
+  expect(await screen.findByText("Version 2")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test/orders");
+  expect(screen.queryByText("Unsaved changes")).toBeNull();
+
+  await userEvent.selectOptions(screen.getByLabelText("Method"), "PUT");
+  expect(screen.getByText("Unsaved changes")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await userEvent.type(screen.getByLabelText("What changed"), "Use PUT");
+  await userEvent.click(screen.getByLabelText("This is a breaking change"));
+  await userEvent.click(screen.getByRole("button", { name: "Save version" }));
+  expect(await screen.findByText("Version 3")).toBeTruthy();
+  expect(screen.queryByText("Unsaved changes")).toBeNull();
+  expect(calls.find((c) => c.path.endsWith("/versions"))!.body).toMatchObject({ comment: "Use PUT", isBreakingChange: true, content: { method: "PUT" } });
+});
+
+test("a read-only request can only be saved as a new one", async () => {
+  await openEditor({
+    "/api/v1/collections": { body: [collection({ canEdit: false }), collection({ id: 4, name: "Mine", folders: [], requests: [] })] },
+    "/api/v1/requests/20": { body: savedRequest({ canEdit: false }) },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "GET Get order" }));
+  await screen.findByText("Version 2");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.queryByLabelText("What changed")).toBeNull();
+  expect([...screen.getByLabelText<HTMLSelectElement>("Save in").options].map((o) => o.text)).toEqual(["Mine"]);
+});
+
+test("saving a typed credential comes with a warning, a variable does not", async () => {
+  await openEditor({ "/api/v1/collections": { body: [collection()] } });
+  await userEvent.click(screen.getByRole("button", { name: "Auth" }));
+  await userEvent.selectOptions(screen.getByLabelText("Auth type"), "bearer");
+  await userEvent.click(screen.getByLabelText("Token"));
+  await userEvent.paste("abc");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText(/can see the credentials/)).toBeTruthy();
+  await userEvent.clear(screen.getByLabelText("Token"));
+  await userEvent.click(screen.getByLabelText("Token"));
+  await userEvent.paste("{{token}}");
+  expect(screen.queryByText(/can see the credentials/)).toBeNull();
+});
+
+test("a collection can be created and given folders", async () => {
+  let created = false;
+  await openEditor({
+    "/api/v1/collections": { get body() { return created ? [collection({ folders: [], requests: [] })] : []; } } as Reply,
+    "POST /api/v1/collections": { status: 201, get body() { created = true; return { id: 3 }; } } as Reply,
+    "POST /api/v1/collections/3/folders": { status: 201, body: { id: 8 } },
+  });
+  await userEvent.type(await screen.findByLabelText("New collection"), "Orders");
+  await userEvent.click(screen.getByRole("button", { name: "Create" }));
+  await userEvent.type(await screen.findByLabelText("New folder"), "Admin");
+  await userEvent.click(screen.getByRole("button", { name: "Add folder" }));
+  await vi.waitFor(() => expect(calls.find((c) => c.path.endsWith("/folders"))!.body).toEqual({ name: "Admin", parentId: null }));
 });

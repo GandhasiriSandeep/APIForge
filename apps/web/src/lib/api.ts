@@ -1,3 +1,5 @@
+import type { Method } from "../requests/tabs";
+
 export type User = {
   id: number;
   email: string;
@@ -8,15 +10,16 @@ export type User = {
 export type PublicConfig = { authMode: "dev" } | { authMode: "sso"; ssoLoginUrl: string };
 
 type Pair = { key: string; value: string };
+type Auth =
+  | { type: "none" }
+  | { type: "bearer"; token: string }
+  | { type: "basic"; username: string; password: string }
+  | { type: "apikey"; key: string; value: string; in: "header" | "query" };
 export type RunRequest = {
   method: string;
   url: string;
   headers: Pair[];
-  auth:
-    | { type: "none" }
-    | { type: "bearer"; token: string }
-    | { type: "basic"; username: string; password: string }
-    | { type: "apikey"; key: string; value: string; in: "header" | "query" };
+  auth: Auth;
   /** The active environments. The global one always applies. */
   environments: ActiveEnvironments;
   body: { type: "none" } | { type: "json" | "raw"; content: string } | { type: "urlencoded"; fields: Pair[] };
@@ -53,6 +56,33 @@ export type Role = "owner" | "admin" | "member" | "viewer";
 export type Team = { id: number; name: string; /** The signed-in person's own role. */ role: Role };
 export type Member = { userId: number; email: string; displayName: string | null; role: Role };
 export type TeamDetails = Team & { members: Member[] };
+
+type Row = Pair & { enabled: boolean };
+export type RequestContent = {
+  method: Method;
+  url: string;
+  params: Row[];
+  headers: Row[];
+  auth: Auth;
+  body: { type: "none" } | { type: "json" | "raw"; content: string } | { type: "urlencoded"; fields: Row[] };
+};
+export type Collection = {
+  id: number;
+  name: string;
+  teamId: number | null;
+  teamName: string | null;
+  canEdit: boolean;
+  folders: { id: number; parentId: number | null; name: string }[];
+  requests: { id: number; folderId: number | null; name: string; method: Method; version: number }[];
+};
+export type SavedRequest = {
+  id: number;
+  collectionId: number;
+  name: string;
+  canEdit: boolean;
+  content: RequestContent;
+  version: { number: number; comment: string; isBreakingChange: boolean; createdBy: string; createdAt: string };
+};
 
 export class ApiError extends Error {
   constructor(
@@ -97,6 +127,23 @@ export const api = {
   setRole: (token: string, id: number, userId: number, role: Role) =>
     call<TeamDetails>(`/teams/${id}/members/${userId}`, { token, method: "PUT", body: { role } }),
   removeMember: (token: string, id: number, userId: number) => call<null>(`/teams/${id}/members/${userId}`, { token, method: "DELETE" }),
+
+  collections: (token: string) => call<Collection[]>("/collections", { token }),
+  createCollection: (token: string, name: string, teamId: number | null) => call<{ id: number }>("/collections", { token, body: { name, teamId } }),
+  renameCollection: (token: string, id: number, name: string) => call<null>(`/collections/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteCollection: (token: string, id: number) => call<null>(`/collections/${id}`, { token, method: "DELETE" }),
+  addFolder: (token: string, collectionId: number, name: string, parentId: number | null) =>
+    call<{ id: number }>(`/collections/${collectionId}/folders`, { token, body: { name, parentId } }),
+  renameFolder: (token: string, id: number, name: string) => call<null>(`/folders/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteFolder: (token: string, id: number) => call<null>(`/folders/${id}`, { token, method: "DELETE" }),
+
+  request: (token: string, id: number) => call<SavedRequest>(`/requests/${id}`, { token }),
+  addRequest: (token: string, collectionId: number, body: { name: string; folderId: number | null; content: RequestContent; comment: string }) =>
+    call<SavedRequest>(`/collections/${collectionId}/requests`, { token, body }),
+  saveVersion: (token: string, id: number, body: { content: RequestContent; comment: string; isBreakingChange: boolean }) =>
+    call<SavedRequest>(`/requests/${id}/versions`, { token, body }),
+  renameRequest: (token: string, id: number, name: string) => call<null>(`/requests/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteRequest: (token: string, id: number) => call<null>(`/requests/${id}`, { token, method: "DELETE" }),
 
   environments: (token: string) => call<Environment[]>("/environments", { token }),
   createEnvironment: (token: string, body: NewEnvironment) => call<Environment>("/environments", { token, body }),

@@ -54,6 +54,12 @@ The runner refuses private, loopback and cloud metadata addresses, also when a D
 
 A team always has at least one owner. People can be added once they have signed in to APIForge.
 
+## Collections
+
+A collection belongs to one person or to a team, and the team roles above decide who may change it. Every save of a request adds a version with a comment, and earlier versions are kept.
+
+Requests are stored as typed, so a token typed under Auth is visible to everyone who can open the collection. Use a secret variable instead; the app says so when you save.
+
 ## Environments
 
 Write `{{name}}` in a request to use a variable. A person can have one personal and one team environment active at a time, and the global environment always applies. If a variable is in more than one, personal wins over team, and team wins over global.
