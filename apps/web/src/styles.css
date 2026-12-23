@@ -85,6 +85,10 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 .members td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .members td:last-child { width: 220px; text-align: right; }
 .note { margin-top: 12px; }
+.publish-form label { font-weight: 600; }
+.publish-form textarea { display: block; width: 100%; max-width: 640px; margin: 4px 0 8px; padding: 6px 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.listing-about { display: block; font-size: 12px; }
+.listing-description { max-width: 640px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .detail-actions { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px; }
 
 .tree details { margin-left: 4px; }

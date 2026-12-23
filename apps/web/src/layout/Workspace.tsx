@@ -12,6 +12,8 @@ import { VersionsView } from "../collections/VersionsView";
 import { HistoryPanel } from "../history/HistoryPanel";
 import { HistoryView } from "../history/HistoryView";
 import { api, type RequestContent, type User } from "../lib/api";
+import { ListingView } from "../marketplace/ListingView";
+import { MarketplacePanel } from "../marketplace/MarketplacePanel";
 import { RequestEditor } from "../requests/RequestEditor";
 import { fromRunRequest } from "../requests/run-request";
 import { initialTabs, savedAs, tabsReducer } from "../requests/tabs";
@@ -24,7 +26,7 @@ const SECTIONS = [
   { path: "/environments", name: "Environments", Icon: EnvironmentsIcon },
   { path: "/history", name: "History", Icon: HistoryIcon },
   { path: "/teams", name: "Teams", Icon: TeamsIcon },
-  { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon, about: "Collections that other teams have made public." },
+  { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon },
 ];
 
 export function Workspace({ user, token, onSignOut }: { user: User; token: string; onSignOut: () => void }) {
@@ -37,6 +39,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const collectionId = Number(useMatch("/collections/:id")?.params.id);
   const versionsOf = Number(useMatch("/collections/requests/:id/versions")?.params.id);
   const historyId = Number(useMatch("/history/:id")?.params.id);
+  const listingId = Number(useMatch("/marketplace/:id")?.params.id);
   const open = list.find((e) => e.id === openId);
 
   const [tabs, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
@@ -92,19 +95,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
           />
           <Route path="/history/*" element={<HistoryPanel token={token} />} />
           <Route path="/teams/*" element={<TeamsPanel token={token} />} />
-          {SECTIONS.filter((s) => s.about).map(({ path, name, about }) => (
-            <Route
-              key={path}
-              path={path}
-              element={
-                <>
-                  <h2>{name}</h2>
-                  <p className="muted">{about}</p>
-                  <p className="muted">Not available yet.</p>
-                </>
-              }
-            />
-          ))}
+          <Route path="/marketplace/*" element={<MarketplacePanel token={token} />} />
           <Route path="*" element={<Navigate to="/collections" replace />} />
         </Routes>
       </aside>
@@ -130,6 +121,17 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
           }}
         />
       )}
+      {listingId > 0 && (
+        <ListingView
+          key={listingId}
+          token={token}
+          collectionId={listingId}
+          onOpen={(content) => {
+            dispatch({ type: "openDraft", draft: fromContent(content) });
+            void navigate("/marketplace");
+          }}
+        />
+      )}
       {versionsOf > 0 && (
         <VersionsView
           key={versionsOf}
@@ -144,7 +146,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         token={token}
         tabs={tabs}
         dispatch={dispatch}
-        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0 || historyId > 0}
+        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0 || historyId > 0 || listingId > 0}
         environments={list}
         active={active}
         onShowVersions={(id) => void navigate(`/collections/requests/${id}/versions`)}

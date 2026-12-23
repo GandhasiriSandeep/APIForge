@@ -10,7 +10,7 @@ function serve(routes: Record<string, Reply>) {
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
     const authorization = new Headers(init?.headers).get("authorization");
     calls.push({ path: input, authorization, ...(init?.body ? { body: JSON.parse(init.body as string) } : {}) });
-    const reply = routes[`${init?.method} ${input}`] ?? routes[input] ?? (["environments", "teams", "collections"].some((p) => input === `/api/v1/${p}`) ? { body: [] } : input === "/api/v1/history" ? { body: { entries: [], nextBefore: null } } : undefined);
+    const reply = routes[`${init?.method} ${input}`] ?? routes[input] ?? (["environments", "teams", "collections"].some((p) => input === `/api/v1/${p}`) ? { body: [] } : input.endsWith("/publication") ? { body: { isPublic: false, description: null } } : input === "/api/v1/history" ? { body: { entries: [], nextBefore: null } } : undefined);
     if (!reply) throw new Error(`Unexpected request to ${input}`);
     if (reply === "never") {
       return new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
@@ -723,4 +723,50 @@ test("a viewer downloads a collection as a Postman file", async () => {
   await vi.waitFor(() => expect(saved?.name).toBe("Orders-EU.postman_collection.json"));
   click.mockRestore();
   expect(JSON.parse(await saved!.blob.text())).toEqual(file);
+});
+
+const listing = { id: 40, name: "Billing", description: "Invoices and refunds", owner: "Finance", requestCount: 1 };
+
+test("a person finds a published collection, opens a request from it and forks it", async () => {
+  await openEditor({
+    "/api/v1/marketplace?q=": { body: { collections: [listing, { ...listing, id: 41, name: "Other" }], hasMore: false } },
+    "/api/v1/marketplace?q=bill": { body: { collections: [listing], hasMore: false } },
+    "/api/v1/marketplace/40": { body: { ...listing, folders: [], requests: [{ id: 50, folderId: null, name: "Get invoice", method: "GET", version: 3 }] } },
+    "/api/v1/marketplace/requests/50": { body: { name: "Get invoice", content: { ...savedContent, url: "https://x.test/invoices" } } },
+    "/api/v1/collections/40/fork": { status: 201, body: { id: 60 } },
+  });
+  await userEvent.click(screen.getByRole("link", { name: "Marketplace" }));
+  expect(await screen.findByRole("link", { name: /Other/ })).toBeTruthy();
+  await userEvent.type(screen.getByLabelText("Search the marketplace"), "bill");
+  await vi.waitFor(() => expect(screen.queryByRole("link", { name: /Other/ })).toBeNull());
+
+  await userEvent.click(screen.getByRole("link", { name: /Billing/ }));
+  expect(await screen.findByRole("heading", { name: "Billing" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Delete|Share|Rename/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Fork" }));
+  await vi.waitFor(() => expect(calls.find((c) => c.path === "/api/v1/collections/40/fork")?.body).toEqual({ name: "Billing fork", teamId: null }));
+
+  await userEvent.click(screen.getByRole("link", { name: "Marketplace" }));
+  await userEvent.click(await screen.findByRole("link", { name: /Billing/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /Get invoice/ }));
+  await vi.waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test/invoices"));
+});
+
+test("an admin publishes a collection and takes it back", async () => {
+  const publication = { isPublic: false, description: null as string | null };
+  await openEditor({
+    "/api/v1/collections": { body: [collection()] },
+    "/api/v1/collections/3/permissions": { body: [] },
+    "/api/v1/collections/3/publication": { body: publication },
+    "PUT /api/v1/collections/3/publication": { body: null },
+    "DELETE /api/v1/collections/3/publication": { body: null },
+  });
+  await userEvent.click(await screen.findByRole("link", { name: "Manage Orders" }));
+  await userEvent.type(await screen.findByLabelText("Description"), "All about orders");
+  Object.assign(publication, { isPublic: true, description: "All about orders" });
+  await userEvent.click(screen.getByRole("button", { name: "Publish" }));
+  await vi.waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ path: "/api/v1/collections/3/publication", body: { description: "All about orders" } })));
+  Object.assign(publication, { isPublic: false });
+  await userEvent.click(await screen.findByRole("button", { name: "Stop publishing" }));
+  expect(await screen.findByRole("button", { name: "Publish" })).toBeTruthy();
 });

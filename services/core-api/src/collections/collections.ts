@@ -3,6 +3,7 @@ import { z } from "zod";
 import { transaction } from "../db/transaction.js";
 import { ApiError } from "../errors.js";
 import type { Environments } from "../environments/environments.js";
+import { withoutCredentials } from "../history/credentials.js";
 import { teamRole, type Role } from "../teams/teams.js";
 import { announceBreakingChange } from "../notifications/dispatcher.js";
 import type { User } from "../users/users.js";
@@ -152,6 +153,37 @@ export function createCollections(pool: Pool, environments: Environments) {
     if (role === "viewer") throw new ApiError(403, "forbidden", "Viewers cannot add collections to a team");
   }
 
+  /** The folders and requests of collections, without request contents. */
+  async function outlines(collectionIds: number[]) {
+    const [[folders], [requests]] = await Promise.all([
+      pool.query<RowDataPacket[]>("SELECT id, collection_id, parent_id, name FROM folders WHERE collection_id IN (?) ORDER BY order_index, name, id", [collectionIds]),
+      pool.query<RowDataPacket[]>(
+        `SELECT d.id, d.collection_id, d.folder_id, d.name, v.method, v.version_number
+           FROM api_definitions d JOIN api_versions v ON v.id = d.current_version_id
+          WHERE d.collection_id IN (?) ORDER BY d.order_index, d.name, d.id`,
+        [collectionIds],
+      ),
+    ]);
+    const foldersOf = Map.groupBy(folders, (f) => f.collection_id as number);
+    const requestsOf = Map.groupBy(requests, (r) => r.collection_id as number);
+    return (id: number) => ({
+      folders: (foldersOf.get(id) ?? []).map((f) => ({ id: f.id, parentId: f.parent_id, name: f.name })),
+      requests: (requestsOf.get(id) ?? []).map((r) => ({ id: r.id, folderId: r.folder_id, name: r.name, method: r.method, version: r.version_number })),
+    });
+  }
+
+  /**
+   * For taking a copy of the newest versions, which published collections allow
+   * everyone. Those who see it only for that reason get no typed credentials.
+   */
+  async function requireCopyable(user: User, id: number): Promise<{ name: string; clean: (content: RequestContent) => RequestContent }> {
+    const [collection] = await visible(pool, user, id);
+    if (collection) return { name: collection.name, clean: (content) => content };
+    const [[published]] = await pool.execute<RowDataPacket[]>("SELECT name FROM collections WHERE id = ? AND is_public", [id]);
+    if (!published) throw missing("collection");
+    return { name: published.name, clean: (content) => withoutCredentials(content).request };
+  }
+
   async function getRequest(user: User, id: number) {
     const collection = await accessVia(pool, user, "api_definitions", id, "read");
     const [rows] = await pool.execute<RowDataPacket[]>(
@@ -186,24 +218,11 @@ export function createCollections(pool: Pool, environments: Environments) {
     async tree(user: User) {
       const collections = await visible(pool, user);
       if (collections.length === 0) return [];
-      const ids = [collections.map((c) => c.id)];
-      const [[folders], [requests]] = await Promise.all([
-        pool.query<RowDataPacket[]>("SELECT id, collection_id, parent_id, name FROM folders WHERE collection_id IN (?) ORDER BY order_index, name, id", ids),
-        pool.query<RowDataPacket[]>(
-          `SELECT d.id, d.collection_id, d.folder_id, d.name, v.method, v.version_number
-             FROM api_definitions d JOIN api_versions v ON v.id = d.current_version_id
-            WHERE d.collection_id IN (?) ORDER BY d.order_index, d.name, d.id`,
-          ids,
-        ),
-      ]);
-      const foldersOf = Map.groupBy(folders, (f) => f.collection_id as number);
-      const requestsOf = Map.groupBy(requests, (r) => r.collection_id as number);
-      return collections.map(({ ownerId: _ownerId, ...c }) => ({
-        ...c,
-        folders: (foldersOf.get(c.id) ?? []).map((f) => ({ id: f.id, parentId: f.parent_id, name: f.name })),
-        requests: (requestsOf.get(c.id) ?? []).map((r) => ({ id: r.id, folderId: r.folder_id, name: r.name, method: r.method, version: r.version_number })),
-      }));
+      const outlineOf = await outlines(collections.map((c) => c.id));
+      return collections.map(({ ownerId: _ownerId, ...c }) => ({ ...c, ...outlineOf(c.id) }));
     },
+
+    outline: async (id: number) => (await outlines([id]))(id),
 
     async create(user: User, { name, teamId }: z.infer<typeof newCollection>) {
       await requireTeamEditor(user, teamId);
@@ -271,7 +290,7 @@ export function createCollections(pool: Pool, environments: Environments) {
 
     /** The newest version of everything, as a file for Postman. */
     async exportFile(user: User, id: number) {
-      const { name } = await access(pool, user, id, "read");
+      const { name, clean } = await requireCopyable(user, id);
       const [[[row]], [folders], [requests]] = await Promise.all([
         pool.execute<RowDataPacket[]>("SELECT description FROM collections WHERE id = ?", [id]),
         pool.execute<RowDataPacket[]>("SELECT id, parent_id, name FROM folders WHERE collection_id = ? ORDER BY order_index, name, id", [id]),
@@ -286,14 +305,14 @@ export function createCollections(pool: Pool, environments: Environments) {
       const requestsIn = Map.groupBy(requests, (r) => r.folder_id as number | null);
       const contents = (folderId: number | null): Omit<ImportedFolder, "name"> => ({
         folders: (foldersIn.get(folderId) ?? []).map((f) => ({ name: f.name, ...contents(f.id) })),
-        requests: (requestsIn.get(folderId) ?? []).map((r) => ({ name: r.name, content: fromColumns(r) })),
+        requests: (requestsIn.get(folderId) ?? []).map((r) => ({ name: r.name, content: clean(fromColumns(r)) })),
       });
       return toPostman({ name, description: row?.description ?? null, ...contents(null) });
     },
 
     /** A copy of the newest version of everything. Later changes on either side stay there. */
     async fork(user: User, sourceId: number, { name, teamId }: z.infer<typeof newCollection>) {
-      const source = await access(pool, user, sourceId, "read");
+      const source = await requireCopyable(user, sourceId);
       await requireTeamEditor(user, teamId);
       const id = await transaction(pool, async (db) => {
         const [[original]] = await db.execute<RowDataPacket[]>("SELECT description FROM collections WHERE id = ?", [sourceId]);
@@ -328,7 +347,7 @@ export function createCollections(pool: Pool, environments: Environments) {
           const requestId = await insertRequest(db, user, copyId, {
             name: r.name,
             folderId: r.folder_id === null ? null : newFolderId.get(r.folder_id)!,
-            content: fromColumns(r),
+            content: source.clean(fromColumns(r)),
             comment: `Forked from ${source.name}, version ${r.version_number}`,
           });
           if (r.order_index) await db.execute("UPDATE api_definitions SET order_index = ? WHERE id = ?", [r.order_index, requestId]);

@@ -7,7 +7,7 @@ const SENSITIVE_HEADER = /auth|cookie|token|secret|password|api[-_]?key/i;
  * Empties credentials that were typed out, and keeps those that are only
  * {{variables}}. Returns the same object when there is nothing to remove.
  */
-export function withoutCredentials(request: RunRequest): { request: RunRequest; hide: (text: string) => string } {
+export function withoutCredentials<T extends Pick<RunRequest, "auth" | "headers">>(request: T): { request: T; hide: (text: string) => string } {
   const typed: string[] = [];
   const isTyped = (text: string) => text.replace(REFERENCE, "").trim() !== "";
   const strip = (text: string) => {
@@ -16,7 +16,7 @@ export function withoutCredentials(request: RunRequest): { request: RunRequest; 
     return "";
   };
 
-  let { auth } = request;
+  let auth: RunRequest["auth"] = request.auth;
   if (auth.type === "bearer") auth = { ...auth, token: strip(auth.token) };
   else if (auth.type === "apikey") auth = { ...auth, value: strip(auth.value) };
   else if (auth.type === "basic") {

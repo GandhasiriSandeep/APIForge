@@ -112,6 +112,10 @@ export type Collection = {
   folders: { id: number; parentId: number | null; name: string }[];
   requests: { id: number; folderId: number | null; name: string; method: Method; version: number }[];
 };
+/** A collection as everyone sees it once it is published. */
+export type Listing = { id: number; name: string; description: string | null; /** A team or a person. */ owner: string };
+export type ListingDetails = Listing & Pick<Collection, "folders" | "requests">;
+export type Publication = { isPublic: boolean; description: string | null };
 export type ImportResult = {
   id: number;
   name: string;
@@ -228,6 +232,14 @@ export const api = {
   grantPermission: (token: string, id: number, body: NewPermission) => call<Permission[]>(`/collections/${id}/permissions`, { token, body }),
   revokePermission: (token: string, id: number, permissionId: number | "me") =>
     call<null>(`/collections/${id}/permissions/${permissionId}`, { token, method: "DELETE" }),
+  publication: (token: string, id: number) => call<Publication>(`/collections/${id}/publication`, { token }),
+  publish: (token: string, id: number, description: string | null) =>
+    call<null>(`/collections/${id}/publication`, { token, method: "PUT", body: { description } }),
+  unpublish: (token: string, id: number) => call<null>(`/collections/${id}/publication`, { token, method: "DELETE" }),
+  marketplace: (token: string, search: string) =>
+    call<{ collections: (Listing & { requestCount: number })[]; hasMore: boolean }>(`/marketplace?q=${encodeURIComponent(search)}`, { token }),
+  listing: (token: string, id: number) => call<ListingDetails>(`/marketplace/${id}`, { token }),
+  listedRequest: (token: string, id: number) => call<{ name: string; content: RequestContent }>(`/marketplace/requests/${id}`, { token }),
   addFolder: (token: string, collectionId: number, name: string, parentId: number | null) =>
     call<{ id: number }>(`/collections/${collectionId}/folders`, { token, body: { name, parentId } }),
   renameFolder: (token: string, id: number, name: string) => call<null>(`/folders/${id}`, { token, method: "PATCH", body: { name } }),

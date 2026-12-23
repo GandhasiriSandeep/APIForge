@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
 import { importedFile, named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
+import { publication, search, type Marketplace } from "./marketplace.js";
 import { newPermission, type Permissions } from "./permissions.js";
 import { newComment, type Versions } from "./versions.js";
 
 const id = z.coerce.number().int();
 
-export function collectionRoutes(collections: Collections, versions: Versions, permissions: Permissions) {
+export function collectionRoutes(collections: Collections, versions: Versions, permissions: Permissions, marketplace: Marketplace) {
   const router = Router();
   router.get("/collections", async (_req, res) => {
     res.json(await collections.tree(res.locals.user));
@@ -45,6 +46,27 @@ export function collectionRoutes(collections: Collections, versions: Versions, p
   router.delete("/collections/:id/permissions/:permissionId", async (req, res) => {
     await permissions.revoke(res.locals.user, id.parse(req.params.id), id.parse(req.params.permissionId));
     res.status(204).end();
+  });
+
+  router.get("/collections/:id/publication", async (req, res) => {
+    res.json(await marketplace.publicationOf(res.locals.user, id.parse(req.params.id)));
+  });
+  router.put("/collections/:id/publication", async (req, res) => {
+    await marketplace.publish(res.locals.user, id.parse(req.params.id), publication.parse(req.body));
+    res.status(204).end();
+  });
+  router.delete("/collections/:id/publication", async (req, res) => {
+    await marketplace.unpublish(res.locals.user, id.parse(req.params.id));
+    res.status(204).end();
+  });
+  router.get("/marketplace", async (req, res) => {
+    res.json(await marketplace.list(search.parse(req.query)));
+  });
+  router.get("/marketplace/:id", async (req, res) => {
+    res.json(await marketplace.get(id.parse(req.params.id)));
+  });
+  router.get("/marketplace/requests/:id", async (req, res) => {
+    res.json(await marketplace.getRequest(id.parse(req.params.id)));
   });
 
   router.post("/collections/:id/folders", async (req, res) => {

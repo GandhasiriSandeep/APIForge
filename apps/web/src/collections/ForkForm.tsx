@@ -5,7 +5,7 @@ import { api, type Collection } from "../lib/api";
 import { OwnerSelect, toTeamId } from "./OwnerSelect";
 import { collectionsKey } from "./use-collections";
 
-export function ForkForm({ token, collection }: { token: string; collection: Collection }) {
+export function ForkForm({ token, collection }: { token: string; collection: Pick<Collection, "id" | "name"> }) {
   const [name, setName] = useState(`${collection.name} fork`.slice(0, 255));
   const [owner, setOwner] = useState("personal");
   const queryClient = useQueryClient();

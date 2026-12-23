@@ -6,6 +6,7 @@ import { NameForm } from "../layout/NameForm";
 import { api, type Collection } from "../lib/api";
 import { ExportSection } from "./ExportSection";
 import { ForkForm } from "./ForkForm";
+import { PublishSection } from "../marketplace/PublishSection";
 import { SharingSection } from "./SharingSection";
 import { collectionsKey, folderPaths, useCollections } from "./use-collections";
 
@@ -48,6 +49,7 @@ function Details({ token, collection, source }: { token: string; collection: Col
 
       {collection.canEdit && <Contents token={token} collection={collection} busy={busy} change={change.mutateAsync} />}
       {collection.access === "admin" && <SharingSection token={token} collection={collection} busy={busy} change={change.mutateAsync} />}
+      {collection.access === "admin" && <PublishSection token={token} collectionId={collection.id} />}
       <ForkForm token={token} collection={collection} />
       <ExportSection token={token} collection={collection} />
 

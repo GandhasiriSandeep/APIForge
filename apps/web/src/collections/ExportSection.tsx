@@ -1,7 +1,14 @@
 import { useMutation } from "@tanstack/react-query";
 import { api, type Collection } from "../lib/api";
 
-export function ExportSection({ token, collection }: { token: string; collection: Collection }) {
+type Props = {
+  token: string;
+  collection: Pick<Collection, "id" | "name">;
+  /** The server leaves typed credentials out for people who only see the collection in the marketplace. */
+  fromMarketplace?: boolean;
+};
+
+export function ExportSection({ token, collection, fromMarketplace = false }: Props) {
   const download = useMutation({
     mutationFn: async () => save(await api.exportCollection(token, collection.id), `${fileName(collection.name)}.postman_collection.json`),
   });
@@ -9,8 +16,8 @@ export function ExportSection({ token, collection }: { token: string; collection
     <>
       <h2>Export</h2>
       <p className="muted">
-        Downloads the newest version of every request as a Postman v2.1 file. Environments are not in it. Credentials typed into a request are, so check before you pass
-        it on.
+        Downloads the newest version of every request as a Postman v2.1 file. Environments are not in it.
+        {!fromMarketplace && " Credentials typed into a request are, so check before you pass it on."}
       </p>
       <button className="button" disabled={download.isPending} onClick={() => download.mutate()}>
         Download Postman file

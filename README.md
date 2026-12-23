@@ -91,6 +91,10 @@ Requests are stored as typed, so a token typed under Auth is visible to everyone
 
 To open a cURL command as a request, paste it into the URL field.
 
+## Marketplace
+
+Admins of a collection can publish it from its page. Everyone who is signed in can then find it in the marketplace, open its requests as unsaved copies, and fork or export it. They get the newest version of every request, also of those saved later, but no earlier versions and no comments, and they cannot change anything. Credentials typed under Auth or in headers are left out for them; anything else in a URL or body is shown. Nothing is in the marketplace by default, and a fork of a published collection is not published itself.
+
 ## History
 
 Every request that is sent is kept for 30 days, with its response, the active environments and the variables it used. People see only their own. Secret values are masked, also where the response repeats them, and credentials typed into a request and the contents of files are not kept. Request bodies over 256 KB are left out, longer responses are cut off, and binary responses are not kept. The Core API deletes expired entries every hour.
