@@ -170,6 +170,10 @@ export function createCollections(pool: Pool) {
 
     getRequest,
 
+    async requireReadable(user: User, requestId: number) {
+      await accessVia(pool, user, "api_definitions", requestId, "read");
+    },
+
     async addRequest(user: User, collectionId: number, input: z.infer<typeof newRequest>) {
       await access(pool, user, collectionId, "edit");
       if (input.folderId !== null) await folderIn(pool, collectionId, input.folderId);

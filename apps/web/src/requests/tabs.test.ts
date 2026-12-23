@@ -80,3 +80,11 @@ test("a saved request that is already open is shown, with its unsaved edits", ()
   expect(s.tabs).toHaveLength(2);
   expect(s.tabs.find((t) => t.id === s.activeId)!.url).toBe("/edited");
 });
+
+test("an earlier version opens in its own tab and leaves unsaved edits alone", () => {
+  let s = tabsReducer(initialTabs(), savedRequest(5));
+  s = tabsReducer(s, { type: "edit", patch: { url: "/edited" } });
+  s = tabsReducer(s, { ...savedRequest(5), type: "openVersion" });
+  expect(s.tabs.map((t) => t.url)).toEqual(["/edited", "/orders"]);
+  expect(s.activeId).toBe(s.tabs[1]!.id);
+});

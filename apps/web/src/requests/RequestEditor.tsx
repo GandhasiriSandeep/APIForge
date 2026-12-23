@@ -22,9 +22,10 @@ type Props = {
   hidden: boolean;
   environments: Environment[];
   active: ActiveEnvironments;
+  onShowVersions: (requestId: number) => void;
 };
 
-export function RequestEditor({ token, tabs: { tabs, activeId }, dispatch, hidden, environments, active }: Props) {
+export function RequestEditor({ token, tabs: { tabs, activeId }, dispatch, hidden, environments, active, onShowVersions }: Props) {
   const [savingId, setSavingId] = useState<number | null>(null);
   const [pane, setPane] = useState<(typeof PANES)[number]>("Params");
   const request = tabs.find((t) => t.id === activeId)!;
@@ -92,6 +93,9 @@ export function RequestEditor({ token, tabs: { tabs, activeId }, dispatch, hidde
         {request.saved && (
           <p className="muted">
             <strong>{request.saved.name}</strong> <span>Version {request.saved.version}</span>
+            <button className="link" onClick={() => onShowVersions(request.saved!.requestId)}>
+              See all versions
+            </button>
             {isChanged && <span className="changed">Unsaved changes</span>}
           </p>
         )}

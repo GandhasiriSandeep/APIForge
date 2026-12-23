@@ -389,3 +389,49 @@ test("a collection can be created and given folders", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Add folder" }));
   await vi.waitFor(() => expect(calls.find((c) => c.path.endsWith("/folders"))!.body).toEqual({ name: "Admin", parentId: null }));
 });
+
+const versionRoutes = {
+  "/api/v1/collections": { body: [collection()] },
+  "/api/v1/requests/20": { body: savedRequest() },
+  "/api/v1/requests/20/versions": {
+    body: [
+      { number: 2, comment: "Use the new path", isBreakingChange: true, createdBy: "Ben", createdAt: "2026-12-23T10:00:00.000Z", commentCount: 1 },
+      { number: 1, comment: "First version", isBreakingChange: false, createdBy: "Asha", createdAt: "2026-12-22T10:00:00.000Z", commentCount: 0 },
+    ],
+  },
+  "/api/v1/requests/20/versions/2": { body: { number: 2, content: savedContent, comments: [{ id: 1, body: "Looks good", author: "Asha", isMine: true, createdAt: "2026-12-23T11:00:00.000Z" }] } },
+  "/api/v1/requests/20/versions/1": { body: { number: 1, content: { ...savedContent, url: "https://x.test/old" }, comments: [] } },
+};
+async function openVersions(routes: Record<string, Reply> = {}) {
+  await openEditor({ ...versionRoutes, ...routes });
+  await userEvent.click(await screen.findByRole("button", { name: "GET Get order" }));
+  await userEvent.click(await screen.findByRole("button", { name: "See all versions" }));
+  await screen.findByText("Use the new path");
+}
+
+test("the newest version is compared with the one before it", async () => {
+  await openVersions();
+  const changes = await screen.findByLabelText("Changes from version 1 to version 2");
+  expect(changes.textContent).toContain("GET https://x.test/old");
+  expect(changes.textContent).toContain("GET https://x.test/orders");
+  expect(screen.getByText("Breaking")).toBeTruthy();
+  expect(screen.getByText("Looks good")).toBeTruthy();
+});
+
+test("an earlier version opens as unsaved changes, ready to save again", async () => {
+  await openVersions();
+  await userEvent.click(screen.getByRole("button", { name: /^Version 1/ }));
+  expect(await screen.findByText("This is the first version.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Open version 1 in a new tab" }));
+  expect(await screen.findByText("Unsaved changes")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test/old");
+});
+
+test("comments can be added and one's own deleted", async () => {
+  await openVersions({ "POST /api/v1/requests/20/versions/2/comments": { status: 201, body: { id: 2 } }, "DELETE /api/v1/requests/20/versions/2/comments/1": { body: null } });
+  await userEvent.type(await screen.findByLabelText("Add a comment"), "Thanks");
+  await userEvent.click(screen.getByRole("button", { name: "Comment" }));
+  await vi.waitFor(() => expect(calls.find((c) => c.path.endsWith("/comments"))!.body).toEqual({ body: "Thanks" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete comment" }));
+  await vi.waitFor(() => expect(calls.some((c) => c.path.endsWith("/comments/1"))).toBe(true));
+});

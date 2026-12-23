@@ -56,7 +56,7 @@ A team always has at least one owner. People can be added once they have signed 
 
 ## Collections
 
-A collection belongs to one person or to a team, and the team roles above decide who may change it. Every save of a request adds a version with a comment, and earlier versions are kept.
+A collection belongs to one person or to a team, and the team roles above decide who may change it. Every save of a request adds a version with a comment, and earlier versions are kept. Under "See all versions", people can compare any two, comment on them, and open an earlier one to save it again as the newest.
 
 Requests are stored as typed, so a token typed under Auth is visible to everyone who can open the collection. Use a secret variable instead; the app says so when you save.
 

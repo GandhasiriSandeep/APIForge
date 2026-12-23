@@ -186,3 +186,49 @@ test("folders nest ten deep, and the whole stack can still be deleted", async ()
 test("a team with collections cannot be deleted", async () => {
   expect((await asha.call("delete", `/teams/${teamId}`)).status).toBe(409);
 });
+
+const saveVersion = (id: number, over: object = {}) =>
+  asha.call("post", `/requests/${id}/versions`, { content: { ...content, method: "PUT" }, comment: "Use PUT", isBreakingChange: true, ...over });
+
+test("lists versions newest first, and reads any of them", async () => {
+  const id = await addRequest();
+  await saveVersion(id);
+  await viewer.call("post", `/requests/${id}/versions/1/comments`, { body: "Why POST?" });
+  const list = await viewer.call("get", `/requests/${id}/versions`);
+  const at = expect.stringMatching(/Z$/);
+  expect(list.body).toEqual([
+    { number: 2, comment: "Use PUT", isBreakingChange: true, createdBy: "asha", createdAt: at, commentCount: 0 },
+    { number: 1, comment: "First version", isBreakingChange: false, createdBy: "asha", createdAt: at, commentCount: 1 },
+  ]);
+  const first = await viewer.call("get", `/requests/${id}/versions/1`);
+  expect(first.body).toEqual({
+    number: 1,
+    content,
+    comments: [{ id: expect.any(Number), body: "Why POST?", author: "viewer", isMine: true, createdAt: at }],
+  });
+  expect((await asha.call("get", `/requests/${id}/versions/1`)).body.comments[0].isMine).toBe(false);
+  expect((await asha.call("get", `/requests/${id}/versions/3`)).status).toBe(404);
+});
+
+test("people delete only their own comments", async () => {
+  const id = await addRequest();
+  const path = `/requests/${id}/versions/1/comments`;
+  const comment = (await viewer.call("post", path, { body: "Hi" })).body.id;
+  expect((await asha.call("delete", `${path}/${comment}`)).status).toBe(404);
+  expect((await viewer.call("delete", `${path}/${comment}`)).status).toBe(204);
+  expect((await viewer.call("get", `/requests/${id}/versions/1`)).body.comments).toEqual([]);
+  expect((await viewer.call("post", path, { body: "  " })).status).toBe(400);
+  expect((await viewer.call("post", `/requests/${id}/versions/9/comments`, { body: "Hi" })).status).toBe(404);
+});
+
+test("versions and comments are hidden from people outside the team", async () => {
+  const id = await addRequest();
+  const comment = (await viewer.call("post", `/requests/${id}/versions/1/comments`, { body: "Hi" })).body.id;
+  const attempts = [
+    outsider.call("get", `/requests/${id}/versions`),
+    outsider.call("get", `/requests/${id}/versions/1`),
+    outsider.call("post", `/requests/${id}/versions/1/comments`, { body: "Hi" }),
+    outsider.call("delete", `/requests/${id}/versions/1/comments/${comment}`),
+  ];
+  for (const attempt of attempts) expect((await attempt).status).toBe(404);
+});

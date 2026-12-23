@@ -9,6 +9,7 @@ import type { VerifyToken } from "./auth/identity.js";
 import { requireUser } from "./auth/require-user.js";
 import { createCollections } from "./collections/collections.js";
 import { collectionRoutes } from "./collections/routes.js";
+import { createVersions } from "./collections/versions.js";
 import { createEnvironments } from "./environments/environments.js";
 import { environmentRoutes } from "./environments/routes.js";
 import type { SecretBox } from "./environments/secret-box.js";
@@ -65,7 +66,8 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
     res.json(res.locals.user);
   });
   api.use("/teams", teamRoutes(createTeams(pool)));
-  api.use(collectionRoutes(createCollections(pool)));
+  const collections = createCollections(pool);
+  api.use(collectionRoutes(collections, createVersions(pool, collections)));
   const environments = createEnvironments(pool, secrets);
   api.use("/environments", environmentRoutes(environments));
   api.post("/runs", runHandler({ pool, environments, runnerUrl }));

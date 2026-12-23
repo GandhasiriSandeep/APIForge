@@ -38,6 +38,8 @@ export type TabsAction =
   | { type: "select"; id: number }
   | { type: "close"; id: number }
   | { type: "openSaved"; saved: SavedAs; draft: RequestDraft }
+  /** Like openSaved, but in a tab of its own, next to any open edits of the same request. */
+  | { type: "openVersion"; saved: SavedAs; draft: RequestDraft }
   | { type: "markSaved"; id: number; saved: SavedAs }
   | { type: "edit"; patch: Partial<RequestDraft> };
 
@@ -82,9 +84,10 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       const neighbour = tabs[Math.min(index, tabs.length - 1)]!;
       return { ...state, tabs, activeId: neighbour.id };
     }
-    case "openSaved": {
+    case "openSaved":
+    case "openVersion": {
       const already = state.tabs.find((t) => t.saved?.requestId === action.saved.requestId);
-      if (already) return { ...state, activeId: already.id };
+      if (already && action.type === "openSaved") return { ...state, activeId: already.id };
       const tab: Tab = { ...action.draft, id: nextId, saved: action.saved };
       const active = state.tabs.find((t) => t.id === state.activeId)!;
       const tabs = isUntouched(active) ? state.tabs.map((t) => (t === active ? tab : t)) : [...state.tabs, tab];

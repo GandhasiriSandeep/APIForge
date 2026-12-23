@@ -84,6 +84,10 @@ export type SavedRequest = {
   version: { number: number; comment: string; isBreakingChange: boolean; createdBy: string; createdAt: string };
 };
 
+export type VersionSummary = SavedRequest["version"] & { commentCount: number };
+export type VersionComment = { id: number; body: string; author: string; isMine: boolean; createdAt: string };
+export type VersionDetails = { number: number; content: RequestContent; comments: VersionComment[] };
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -142,6 +146,12 @@ export const api = {
     call<SavedRequest>(`/collections/${collectionId}/requests`, { token, body }),
   saveVersion: (token: string, id: number, body: { content: RequestContent; comment: string; isBreakingChange: boolean }) =>
     call<SavedRequest>(`/requests/${id}/versions`, { token, body }),
+  versions: (token: string, id: number) => call<VersionSummary[]>(`/requests/${id}/versions`, { token }),
+  version: (token: string, id: number, number: number) => call<VersionDetails>(`/requests/${id}/versions/${number}`, { token }),
+  addComment: (token: string, id: number, number: number, body: string) =>
+    call<{ id: number }>(`/requests/${id}/versions/${number}/comments`, { token, body: { body } }),
+  deleteComment: (token: string, id: number, number: number, commentId: number) =>
+    call<null>(`/requests/${id}/versions/${number}/comments/${commentId}`, { token, method: "DELETE" }),
   renameRequest: (token: string, id: number, name: string) => call<null>(`/requests/${id}`, { token, method: "PATCH", body: { name } }),
   deleteRequest: (token: string, id: number) => call<null>(`/requests/${id}`, { token, method: "DELETE" }),
 
