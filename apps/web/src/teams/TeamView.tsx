@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { environmentsKey } from "../environments/use-environments";
 import { ConfirmButton } from "../layout/ConfirmButton";
 import { NameForm } from "../layout/NameForm";
@@ -115,6 +115,11 @@ function Team({ token, team, userId }: { token: string; team: TeamDetails; userI
       {isManager && <NotificationsSection token={token} teamId={team.id} />}
 
       <div className="detail-actions">
+        {isManager && (
+          <Link className="button" to={`/teams/${team.id}/activity`}>
+            See activity
+          </Link>
+        )}
         <ConfirmButton label="Leave team" confirmLabel={`Leave ${team.name}`} disabled={busy} onConfirm={() => leave.mutate(() => api.removeMember(token, team.id, userId))} />
         {isOwner && <ConfirmButton label="Delete team" confirmLabel={`Delete ${team.name}`} disabled={busy} onConfirm={() => leave.mutate(() => api.deleteTeam(token, team.id))} />}
       </div>

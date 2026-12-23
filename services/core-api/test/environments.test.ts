@@ -195,7 +195,7 @@ test("using a secret is audited, without its value", async () => {
   await fill(asha, id, [v("token", "hunter2", true), v("other", "x", true)]);
   await asha.run("x.test:81/?t={{token}}", { personalId: id });
   await asha.run("https://x.test/", { personalId: id });
-  const [rows] = await pool.query<RowDataPacket[]>("SELECT actor_id, action, entity_type, entity_id, metadata FROM audit_log");
+  const [rows] = await pool.query<RowDataPacket[]>("SELECT actor_id, action, entity_type, entity_id, metadata FROM audit_log WHERE action = 'secret.used'");
   expect(rows).toEqual([
     { actor_id: asha.id, action: "secret.used", entity_type: "environment", entity_id: id, metadata: { keys: ["token"], method: "GET", host: "x.test:81" } },
   ]);

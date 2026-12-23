@@ -63,6 +63,20 @@ export type Role = "owner" | "admin" | "member" | "viewer";
 export type Team = { id: number; name: string; /** The signed-in person's own role. */ role: Role };
 export type Member = { userId: number; email: string; displayName: string | null; role: Role };
 export type TeamDetails = Team & { members: Member[] };
+export type ActivityKind = "changes" | "secrets";
+export type ActivityEntry = {
+  id: number;
+  at: string;
+  /** null when the server did it by itself. */
+  actor: string | null;
+  action: string;
+  /** The name that the team, collection or environment had at the time. */
+  subject: string | null;
+  /** What else is known, depending on the action. */
+  details: {
+    [key in "role" | "from" | "to" | "type" | "importedFrom" | "forkedFrom" | "request" | "folder" | "permission" | "as" | "renamedTo" | "method" | "host"]?: string;
+  } & { person?: string | null; team?: string | null; self?: boolean; added?: string[]; changed?: string[]; removed?: string[]; keys?: string[] };
+};
 export type Channel = {
   id: number;
   type: "email" | "slack";
@@ -209,6 +223,12 @@ export const api = {
     call<TeamDetails>(`/teams/${id}/members/${userId}`, { token, method: "PUT", body: { role } }),
   removeMember: (token: string, id: number, userId: number) => call<null>(`/teams/${id}/members/${userId}`, { token, method: "DELETE" }),
 
+  /** Of the whole server when `teamId` is null. */
+  activity: (token: string, teamId: number | null, show: ActivityKind, before: number | null) =>
+    call<{ entries: ActivityEntry[]; nextBefore: number | null }>(
+      `${teamId === null ? "" : `/teams/${teamId}`}/activity?show=${show}${before === null ? "" : `&before=${before}`}`,
+      { token },
+    ),
   channels: (token: string, teamId: number) => call<{ emailAvailable: boolean; channels: Channel[] }>(`/teams/${teamId}/channels`, { token }),
   addChannel: (token: string, teamId: number, type: Channel["type"], target: string) =>
     call<{ id: number }>(`/teams/${teamId}/channels`, { token, body: { type, target } }),

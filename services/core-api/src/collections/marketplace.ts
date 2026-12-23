@@ -1,6 +1,6 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
-import { audit } from "../audit.js";
+import { audit } from "../audit/audit.js";
 import { transaction } from "../db/transaction.js";
 import { ApiError } from "../errors.js";
 import { withoutCredentials } from "../history/credentials.js";

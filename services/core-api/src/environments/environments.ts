@@ -3,6 +3,7 @@ import { z } from "zod";
 import { isDuplicateKey } from "../db/errors.js";
 import { ApiError } from "../errors.js";
 import { teamRole } from "../teams/teams.js";
+import { audit } from "../audit/audit.js";
 import { transaction } from "../db/transaction.js";
 import type { Variable } from "../runs/resolve.js";
 import type { User } from "../users/users.js";
@@ -108,6 +109,33 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
     return environment;
   }
 
+  async function insert(db: PoolConnection, user: User, scope: Environment["scope"], teamId: number | null, name: string) {
+    const [result] = await db.execute<ResultSetHeader>("INSERT INTO environments (scope, team_id, user_id, name) VALUES (?, ?, ?, ?)", [
+      scope,
+      teamId,
+      scope === "personal" ? user.id : null,
+      name,
+    ]);
+    await audit(db, user, { action: "environment.created", entityType: "environment", entityId: result.insertId });
+    return result.insertId;
+  }
+
+  /** Records which variables a save changes, without their values. */
+  async function auditChange(db: PoolConnection, user: User, id: number, next: z.infer<typeof environmentContent>, before: { key: string; stored: string; isSecret: boolean }[]) {
+    const [[current]] = await db.execute<RowDataPacket[]>("SELECT name FROM environments WHERE id = ?", [id]);
+    const previous = new Map(before.map((v) => [v.key, v]));
+    const keys = new Set(next.variables.map((v) => v.key));
+    // A secret arrives without a value unless someone typed a new one.
+    const isChanged = (v: (typeof next.variables)[number], old: { stored: string; isSecret: boolean }) =>
+      v.isSecret !== old.isSecret || (v.value !== undefined && (v.isSecret || v.value !== old.stored));
+    const renamedTo = current?.name === next.name ? undefined : next.name;
+    const added = next.variables.filter((v) => !previous.has(v.key)).map((v) => v.key);
+    const changed = next.variables.filter((v) => previous.has(v.key) && isChanged(v, previous.get(v.key)!)).map((v) => v.key);
+    const removed = before.filter((v) => !keys.has(v.key)).map((v) => v.key);
+    if (renamedTo === undefined && added.length + changed.length + removed.length === 0) return;
+    await audit(db, user, { action: "environment.changed", entityType: "environment", entityId: id, metadata: { renamedTo, added, changed, removed } });
+  }
+
   return {
     list: async (user: User) => withVariables(await visible(pool, user)),
 
@@ -121,13 +149,9 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
         if (role === "viewer") throw new ApiError(403, "forbidden", "Viewers cannot add environments to a team");
       }
       try {
-        const [result] = await pool.execute<ResultSetHeader>("INSERT INTO environments (scope, team_id, user_id, name) VALUES (?, ?, ?, ?)", [
-          input.scope,
-          input.scope === "team" ? input.teamId : null,
-          input.scope === "personal" ? user.id : null,
-          input.name,
-        ]);
-        return await get(user, result.insertId);
+        const teamId = input.scope === "team" ? input.teamId : null;
+        const id = await transaction(pool, (db) => insert(db, user, input.scope, teamId, input.name));
+        return await get(user, id);
       } catch (err) {
         if (isDuplicateKey(err)) throw new ApiError(409, "already_exists", "There is already a global environment", { cause: err });
         throw err;
@@ -140,13 +164,7 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
       user: User,
       { name, teamId, variables }: { name: string; teamId: number | null; variables: { key: string; value: string; isSecret: boolean }[] },
     ) {
-      const [result] = await db.execute<ResultSetHeader>("INSERT INTO environments (scope, team_id, user_id, name) VALUES (?, ?, ?, ?)", [
-        teamId === null ? "personal" : "team",
-        teamId,
-        teamId === null ? user.id : null,
-        name,
-      ]);
-      const id = result.insertId;
+      const id = await insert(db, user, teamId === null ? "personal" : "team", teamId, name);
       const rows = variables.map((v) => [id, v.key, toStored(v, undefined, id), v.isSecret]);
       await db.query("INSERT INTO environment_variables (environment_id, var_key, var_value, is_secret) VALUES ?", [rows]);
     },
@@ -163,6 +181,8 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
           return [previous?.id ?? null, id, v.key, toStored(v, previous, id), v.isSecret];
         });
 
+        await auditChange(connection, user, id, content, [...before.values()]);
+
         // Delete and insert again, so that two names can be swapped in one save.
         await connection.execute("DELETE FROM environment_variables WHERE environment_id = ?", [id]);
         if (rows.length) {
@@ -175,7 +195,10 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
 
     async remove(user: User, id: number) {
       await editable(pool, user, id);
-      await pool.execute("DELETE FROM environments WHERE id = ?", [id]);
+      await transaction(pool, async (db) => {
+        await audit(db, user, { action: "environment.deleted", entityType: "environment", entityId: id });
+        await db.execute("DELETE FROM environments WHERE id = ?", [id]);
+      });
     },
 
     /**

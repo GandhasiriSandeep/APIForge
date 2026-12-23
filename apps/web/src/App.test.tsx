@@ -770,3 +770,30 @@ test("an admin publishes a collection and takes it back", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Stop publishing" }));
   expect(await screen.findByRole("button", { name: "Publish" })).toBeTruthy();
 });
+
+const activityEntry = (id: number, action: string, details: object = {}) => ({ id, at: "2026-12-23T10:00:00Z", actor: "Asha", action, subject: "Orders", details });
+
+test("an admin reads the activity of the team, page by page", async () => {
+  await openTeam("admin", {
+    "/api/v1/teams/7/activity?show=changes": { body: { entries: [activityEntry(9, "collection.deleted")], nextBefore: 9 } },
+    "/api/v1/teams/7/activity?show=changes&before=9": { body: { entries: [activityEntry(8, "collection.created")], nextBefore: null } },
+    "/api/v1/teams/7/activity?show=secrets": { body: { entries: [activityEntry(5, "secret.used", { keys: ["token"], method: "GET", host: "x.test" })], nextBefore: null } },
+  });
+  await userEvent.click(screen.getByRole("link", { name: "See activity" }));
+  expect(await screen.findByText(/deleted the collection Orders/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show older" }));
+  expect(await screen.findByText(/created the collection Orders/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+  await userEvent.selectOptions(screen.getByLabelText("Show"), "Use of secrets");
+  expect(await screen.findByText(/used token from Orders/)).toBeTruthy();
+});
+
+test("only platform administrators have a section for all activity", async () => {
+  await openTeam("member");
+  expect(screen.queryByRole("link", { name: "See activity" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Activity" })).toBeNull();
+  cleanup();
+  await openEditor({ "/api/v1/me": { body: { ...user, isPlatformAdmin: true } }, "/api/v1/activity?show=changes": { body: { entries: [], nextBefore: null } } });
+  await userEvent.click(screen.getByRole("link", { name: "Activity" }));
+  expect(await screen.findByText("Nothing yet.")).toBeTruthy();
+});

@@ -1,5 +1,6 @@
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
+import { audit } from "../audit/audit.js";
 import { transaction } from "../db/transaction.js";
 import { ApiError } from "../errors.js";
 import type { Environments } from "../environments/environments.js";
@@ -138,12 +139,22 @@ export function createCollections(pool: Pool, environments: Environments) {
     return result.insertId;
   }
 
-  async function insertCollection(db: Db, user: User, name: string, teamId: number | null, description: string | null = null) {
+  async function insertCollection(db: PoolConnection, user: User, name: string, teamId: number | null, description: string | null = null, metadata = {}) {
     const [result] = await db.execute<ResultSetHeader>(
       "INSERT INTO collections (team_id, owner_user_id, name, description, created_by) VALUES (?, ?, ?, ?, ?)",
       [teamId, teamId === null ? user.id : null, name, description, user.id],
     );
+    await audit(db, user, { action: "collection.created", entityType: "collection", entityId: result.insertId, metadata });
     return result.insertId;
+  }
+
+  async function removeFrom(user: User, collectionId: number, table: "folders" | "api_definitions", what: "folder" | "request", id: number) {
+    await transaction(pool, async (db) => {
+      const [[found]] = await db.execute<RowDataPacket[]>(`SELECT name FROM ${table} WHERE id = ? FOR UPDATE`, [id]);
+      if (!found) throw missing(what);
+      await audit(db, user, { action: `collection.${what}_deleted`, entityType: "collection", entityId: collectionId, metadata: { [what]: found.name } });
+      await db.execute(`DELETE FROM ${table} WHERE id = ?`, [id]);
+    });
   }
 
   async function requireTeamEditor(user: User, teamId: number | null) {
@@ -226,7 +237,7 @@ export function createCollections(pool: Pool, environments: Environments) {
 
     async create(user: User, { name, teamId }: z.infer<typeof newCollection>) {
       await requireTeamEditor(user, teamId);
-      return { id: await insertCollection(pool, user, name, teamId) };
+      return { id: await transaction(pool, (db) => insertCollection(db, user, name, teamId)) };
     },
 
     /** All or nothing: a file that fails halfway leaves no partial collection. */
@@ -237,7 +248,7 @@ export function createCollections(pool: Pool, environments: Environments) {
       let requestCount = 0;
 
       const id = await transaction(pool, async (db) => {
-        const collectionId = await insertCollection(db, user, file.name, teamId, file.description);
+        const collectionId = await insertCollection(db, user, file.name, teamId, file.description, { importedFrom: source });
         const fill = async (parentId: number | null, { folders, requests }: Omit<ImportedFolder, "name">) => {
           for (const { name, content } of requests) {
             await insertRequest(db, user, collectionId, { name, folderId: parentId, content, comment: `Imported from ${source}` });
@@ -257,12 +268,18 @@ export function createCollections(pool: Pool, environments: Environments) {
 
     async rename(user: User, id: number, name: string) {
       await access(pool, user, id, "edit");
-      await pool.execute("UPDATE collections SET name = ? WHERE id = ?", [name, id]);
+      await transaction(pool, async (db) => {
+        await audit(db, user, { action: "collection.renamed", entityType: "collection", entityId: id, metadata: { to: name } });
+        await db.execute("UPDATE collections SET name = ? WHERE id = ?", [name, id]);
+      });
     },
 
     async remove(user: User, id: number) {
       await access(pool, user, id, "admin");
-      await pool.execute("DELETE FROM collections WHERE id = ?", [id]);
+      await transaction(pool, async (db) => {
+        await audit(db, user, { action: "collection.deleted", entityType: "collection", entityId: id });
+        await db.execute("DELETE FROM collections WHERE id = ?", [id]);
+      });
     },
 
     async addFolder(user: User, collectionId: number, { name, parentId }: z.infer<typeof newFolder>) {
@@ -280,8 +297,8 @@ export function createCollections(pool: Pool, environments: Environments) {
 
     /** Also deletes the folders and requests inside. */
     async removeFolder(user: User, id: number) {
-      await accessVia(pool, user, "folders", id, "edit");
-      await pool.execute("DELETE FROM folders WHERE id = ?", [id]);
+      const collection = await accessVia(pool, user, "folders", id, "edit");
+      await removeFrom(user, collection.id, "folders", "folder", id);
     },
 
     getRequest,
@@ -307,6 +324,7 @@ export function createCollections(pool: Pool, environments: Environments) {
         folders: (foldersIn.get(folderId) ?? []).map((f) => ({ name: f.name, ...contents(f.id) })),
         requests: (requestsIn.get(folderId) ?? []).map((r) => ({ name: r.name, content: clean(fromColumns(r)) })),
       });
+      await audit(pool, user, { action: "collection.exported", entityType: "collection", entityId: id });
       return toPostman({ name, description: row?.description ?? null, ...contents(null) });
     },
 
@@ -317,7 +335,8 @@ export function createCollections(pool: Pool, environments: Environments) {
       const id = await transaction(pool, async (db) => {
         const [[original]] = await db.execute<RowDataPacket[]>("SELECT description FROM collections WHERE id = ?", [sourceId]);
         if (!original) throw missing("collection");
-        const copyId = await insertCollection(db, user, name, teamId, original.description);
+        const copyId = await insertCollection(db, user, name, teamId, original.description, { forkedFrom: source.name });
+        await audit(db, user, { action: "collection.forked", entityType: "collection", entityId: sourceId, metadata: { as: name } });
         await db.execute("UPDATE collections SET forked_from = ? WHERE id = ?", [sourceId, copyId]);
 
         const [folders] = await db.execute<RowDataPacket[]>("SELECT id, parent_id, name, order_index FROM folders WHERE collection_id = ?", [sourceId]);
@@ -387,8 +406,8 @@ export function createCollections(pool: Pool, environments: Environments) {
 
     /** Also deletes every version. */
     async removeRequest(user: User, id: number) {
-      await accessVia(pool, user, "api_definitions", id, "edit");
-      await pool.execute("DELETE FROM api_definitions WHERE id = ?", [id]);
+      const collection = await accessVia(pool, user, "api_definitions", id, "edit");
+      await removeFrom(user, collection.id, "api_definitions", "request", id);
     },
   };
 }

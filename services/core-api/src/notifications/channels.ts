@@ -1,6 +1,6 @@
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
-import { audit } from "../audit.js";
+import { audit } from "../audit/audit.js";
 import { transaction } from "../db/transaction.js";
 import type { SecretBox } from "../environments/secret-box.js";
 import { ApiError } from "../errors.js";

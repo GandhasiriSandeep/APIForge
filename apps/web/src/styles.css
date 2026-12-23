@@ -26,7 +26,7 @@ button { background: none; border: 0; cursor: pointer; }
 .muted { color: var(--muted); }
 [role="alert"] { color: var(--danger); }
 
-.button { display: inline-block; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; font-weight: 600; text-align: center; text-decoration: none; }
+.button { display: inline-block; color: inherit; padding: 7px 16px; border: 1px solid var(--line); border-radius: 6px; font-weight: 600; text-align: center; text-decoration: none; }
 .button:hover:not(:disabled) { background: var(--bg-hover); }
 .button.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; }
 .button.primary:hover:not(:disabled) { filter: brightness(1.1); background: var(--accent-fill); }
@@ -85,6 +85,9 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 .members td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .members td:last-child { width: 220px; text-align: right; }
 .note { margin-top: 12px; }
+.activity { margin: 0 0 12px; padding: 0; list-style: none; }
+.activity li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.activity li > span { flex: 1 1 320px; overflow-wrap: anywhere; }
 .publish-form label { font-weight: 600; }
 .publish-form textarea { display: block; width: 100%; max-width: 640px; margin: 4px 0 8px; padding: 6px 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
 .listing-about { display: block; font-size: 12px; }

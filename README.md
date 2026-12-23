@@ -64,6 +64,12 @@ Webhooks and addresses are stored encrypted. Slack works without any setting on 
 
 Messages wait in the MySQL table `notification_deliveries`, and every Core API pod sends from it. A failed message is tried again after 1, 5, 30 and 120 minutes. In rare cases, such as a pod that stops while sending, a message can arrive twice.
 
+## Audit log
+
+The table `audit_log` records who created, changed, shared, forked, exported, published or deleted teams, collections and environments, who joined or left a team, and which secrets were sent where. It has the names of variables but never their values, and it keeps the name of something that was deleted. Saved versions of a request are not repeated here, because every version already has its author and comment.
+
+Owners and admins of a team read its entries under "See activity" on the page of the team. Platform administrators have a section with everything, including personal collections and environments. Entries are never deleted.
+
 ## Collections
 
 A collection belongs to one person or to a team, and the team roles above decide who may change it. Every save of a request adds a version with a comment, and earlier versions are kept. Under "See all versions", people can compare any two, comment on them, and open an earlier one to save it again as the newest.
@@ -103,7 +109,7 @@ Every request that is sent is kept for 30 days, with its response, the active en
 
 Write `{{name}}` in a request to use a variable. A person can have one personal and one team environment active at a time, and the global environment always applies. If a variable is in more than one, personal wins over team, and team wins over global.
 
-Secret variables are encrypted with AES-256-GCM and never sent back to the browser. Each use is recorded in `audit_log`.
+Secret variables are encrypted with AES-256-GCM and never sent back to the browser. Each use is recorded in the audit log.
 
 Only platform administrators can create and change the global environment. To make someone an administrator, run `UPDATE users SET is_platform_admin = TRUE WHERE email = '...'`.
 

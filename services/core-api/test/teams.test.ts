@@ -174,3 +174,14 @@ test("changes to who is in a team are audited", async () => {
     entry(outsider, "team.member_removed", { role: "member" }),
   ]);
 });
+
+test("creating, renaming and deleting a team is audited", async () => {
+  await pool.query("DELETE FROM audit_log");
+  const { id } = (await owner.call("post", "/teams", { name: "Short-lived" })).body;
+  await owner.call("patch", `/teams/${id}`, { name: "Renamed" });
+  await owner.call("patch", `/teams/${id}`, { name: "Payments" }); // Refused: the name is taken.
+  await owner.call("delete", `/teams/${id}`);
+  const [rows] = await pool.query<RowDataPacket[]>("SELECT action, entity_id, team_id, entity_name, metadata FROM audit_log ORDER BY id");
+  const entry = (action: string, entity_name: string, metadata = {}) => ({ action, entity_id: id, team_id: id, entity_name, metadata });
+  expect(rows).toEqual([entry("team.created", "Short-lived"), entry("team.renamed", "Short-lived", { to: "Renamed" }), entry("team.deleted", "Renamed")]);
+});

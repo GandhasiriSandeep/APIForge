@@ -4,6 +4,7 @@ import type { Pool } from "mysql2/promise";
 import type { Logger } from "pino";
 import { pinoHttp } from "pino-http";
 import { z } from "zod";
+import { activityPage, createActivity } from "./audit/activity.js";
 import type { IssueDevToken } from "./auth/dev.js";
 import type { VerifyToken } from "./auth/identity.js";
 import { requireUser } from "./auth/require-user.js";
@@ -80,6 +81,13 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   });
   const teams = createTeams(pool);
   api.use("/teams", teamRoutes(teams));
+  const activity = createActivity(pool, teams);
+  api.get("/activity", async (req, res) => {
+    res.json(await activity.ofEveryone(res.locals.user, activityPage.parse(req.query)));
+  });
+  api.get("/teams/:id/activity", async (req, res) => {
+    res.json(await activity.ofTeam(res.locals.user, z.coerce.number().int().parse(req.params.id), activityPage.parse(req.query)));
+  });
   api.use("/teams/:teamId/channels", channelRoutes(createChannels({ pool, teams, secrets, messenger })));
   const environments = createEnvironments(pool, secrets);
   const collections = createCollections(pool, environments);

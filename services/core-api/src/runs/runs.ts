@@ -1,6 +1,6 @@
 import type { RequestHandler } from "express";
 import type { Pool } from "mysql2/promise";
-import { audit } from "../audit.js";
+import { audit } from "../audit/audit.js";
 import type { Environments } from "../environments/environments.js";
 import { ApiError } from "../errors.js";
 import type { History } from "../history/history.js";

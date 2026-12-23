@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useReducer, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useMatch, useNavigate } from "react-router";
+import { ActivityView } from "../activity/ActivityView";
 import { EnvironmentEditor, type EnvironmentDraft } from "../environments/EnvironmentEditor";
 import { EnvironmentPicker } from "../environments/EnvironmentPicker";
 import { EnvironmentsPanel } from "../environments/EnvironmentsPanel";
@@ -19,7 +20,7 @@ import { fromRunRequest } from "../requests/run-request";
 import { initialTabs, savedAs, tabsReducer } from "../requests/tabs";
 import { TeamsPanel } from "../teams/TeamsPanel";
 import { TeamView } from "../teams/TeamView";
-import { CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
+import { ActivityIcon, CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
 
 const SECTIONS = [
   { path: "/collections", name: "Collections", Icon: CollectionsIcon },
@@ -28,6 +29,7 @@ const SECTIONS = [
   { path: "/teams", name: "Teams", Icon: TeamsIcon },
   { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon },
 ];
+const ADMIN_SECTIONS = [{ path: "/activity", name: "Activity", Icon: ActivityIcon }];
 
 export function Workspace({ user, token, onSignOut }: { user: User; token: string; onSignOut: () => void }) {
   const environments = useEnvironments(token);
@@ -40,6 +42,8 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const versionsOf = Number(useMatch("/collections/requests/:id/versions")?.params.id);
   const historyId = Number(useMatch("/history/:id")?.params.id);
   const listingId = Number(useMatch("/marketplace/:id")?.params.id);
+  const activityOf = Number(useMatch("/teams/:id/activity")?.params.id);
+  const showsAllActivity = useMatch("/activity") !== null && user.isPlatformAdmin;
   const open = list.find((e) => e.id === openId);
 
   const [tabs, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
@@ -76,7 +80,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         </button>
       </header>
       <nav className="rail" aria-label="Sections">
-        {SECTIONS.map(({ path, name, Icon }) => (
+        {[...SECTIONS, ...(user.isPlatformAdmin ? ADMIN_SECTIONS : [])].map(({ path, name, Icon }) => (
           <NavLink key={path} to={path}>
             <Icon />
             {name}
@@ -96,6 +100,17 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
           <Route path="/history/*" element={<HistoryPanel token={token} />} />
           <Route path="/teams/*" element={<TeamsPanel token={token} />} />
           <Route path="/marketplace/*" element={<MarketplacePanel token={token} />} />
+          {user.isPlatformAdmin && (
+            <Route
+              path="/activity"
+              element={
+                <>
+                  <h2>Activity</h2>
+                  <p className="muted">Only platform administrators see this section. Owners and admins of a team find its activity on the page of the team.</p>
+                </>
+              }
+            />
+          )}
           <Route path="*" element={<Navigate to="/collections" replace />} />
         </Routes>
       </aside>
@@ -121,6 +136,8 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
           }}
         />
       )}
+      {activityOf > 0 && <ActivityView key={activityOf} token={token} teamId={activityOf} />}
+      {showsAllActivity && <ActivityView key="all" token={token} teamId={null} />}
       {listingId > 0 && (
         <ListingView
           key={listingId}
@@ -146,7 +163,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         token={token}
         tabs={tabs}
         dispatch={dispatch}
-        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0 || historyId > 0 || listingId > 0}
+        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0 || historyId > 0 || listingId > 0 || activityOf > 0 || showsAllActivity}
         environments={list}
         active={active}
         onShowVersions={(id) => void navigate(`/collections/requests/${id}/versions`)}

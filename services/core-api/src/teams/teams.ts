@@ -1,6 +1,6 @@
 import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
-import { audit } from "../audit.js";
+import { audit } from "../audit/audit.js";
 import { isDuplicateKey } from "../db/errors.js";
 import { transaction } from "../db/transaction.js";
 import { ApiError } from "../errors.js";
@@ -95,6 +95,7 @@ export function createTeams(pool: Pool) {
         transaction(pool, async (connection) => {
           const [result] = await connection.execute<ResultSetHeader>("INSERT INTO teams (name, slug, created_by) VALUES (?, ?, ?)", [name, slug(name), user.id]);
           await connection.execute("INSERT INTO team_members (team_id, user_id, role) VALUES (?, ?, 'owner')", [result.insertId, user.id]);
+          await audit(connection, user, { action: "team.created", entityType: "team", entityId: result.insertId });
           return result.insertId;
         }),
       );
@@ -103,7 +104,12 @@ export function createTeams(pool: Pool) {
 
     async rename(user: User, teamId: number, { name }: z.infer<typeof teamInput>): Promise<Membership> {
       const mine = await requireManager(pool, user, teamId);
-      await uniqueName(name, () => pool.execute("UPDATE teams SET name = ?, slug = ? WHERE id = ?", [name, slug(name), teamId]));
+      await uniqueName(name, () =>
+        transaction(pool, async (db) => {
+          await audit(db, user, { action: "team.renamed", entityType: "team", entityId: teamId, metadata: { to: name } });
+          await db.execute("UPDATE teams SET name = ?, slug = ? WHERE id = ?", [name, slug(name), teamId]);
+        }),
+      );
       return { id: teamId, name, role: mine };
     },
 
@@ -111,6 +117,7 @@ export function createTeams(pool: Pool) {
       if ((await myRole(pool, user, teamId)) !== "owner") throw new ApiError(403, "forbidden", "Only an owner can delete the team");
       try {
         await transaction(pool, async (db) => {
+          await audit(db, user, { action: "team.deleted", entityType: "team", entityId: teamId });
           await db.execute("DELETE FROM collection_permissions WHERE team_id = ?", [teamId]);
           await db.execute("DELETE FROM teams WHERE id = ?", [teamId]);
         });
