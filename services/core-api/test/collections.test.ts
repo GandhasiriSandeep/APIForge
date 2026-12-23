@@ -161,6 +161,50 @@ test("renames and deletes", async () => {
   expect(await asha.tree()).toEqual([]);
 });
 
+test("requests and folders move within their collection, with everything in them", async () => {
+  const [a, b] = [await addFolder("A"), await addFolder("B")];
+  const inner = await addFolder("Inner", a);
+  const id = await addRequest({ folderId: inner });
+  const place = async () => {
+    const [{ folders, requests }] = await asha.tree();
+    return [folders.find((f: any) => f.id === inner).parentId, requests[0].folderId, requests[0].version];
+  };
+  expect((await asha.call("patch", `/folders/${inner}`, { parentId: b })).status).toBe(204);
+  expect(await place()).toEqual([b, inner, 1]);
+  expect((await asha.call("patch", `/requests/${id}`, { folderId: a })).status).toBe(204);
+  await asha.call("patch", `/folders/${inner}`, { parentId: null });
+  expect(await place()).toEqual([null, a, 1]);
+  await asha.call("patch", `/requests/${id}`, { folderId: null });
+  expect(await place()).toEqual([null, null, 1]);
+  expect((await asha.call("patch", `/requests/${id}`, {})).status).toBe(400);
+
+  const mine = (await asha.call("post", "/collections", { name: "Mine", teamId: null })).body.id;
+  const elsewhere = (await asha.call("post", `/collections/${mine}/folders`, { name: "F", parentId: null })).body.id;
+  expect((await asha.call("patch", `/requests/${id}`, { folderId: elsewhere })).status).toBe(404);
+  expect((await asha.call("patch", `/folders/${a}`, { parentId: elsewhere })).status).toBe(404);
+  for (const [person, status] of [[viewer, 403], [outsider, 404]] as const) {
+    expect((await person.call("patch", `/requests/${id}`, { folderId: a })).status).toBe(status);
+    expect((await person.call("patch", `/folders/${a}`, { parentId: b })).status).toBe(status);
+  }
+});
+
+test("a folder cannot end up inside itself, also when two people move at once", async () => {
+  const [a, b] = [await addFolder("A"), await addFolder("B")];
+  const inner = await addFolder("Inner", a);
+  for (const parentId of [a, inner]) expect((await asha.call("patch", `/folders/${a}`, { parentId })).status).toBe(400);
+  const both = await Promise.all([asha.call("patch", `/folders/${a}`, { parentId: b }), asha.call("patch", `/folders/${b}`, { parentId: a })]);
+  expect(both.map((r) => r.status).sort()).toEqual([204, 400]);
+});
+
+test("a move cannot nest folders too deep", async () => {
+  let deepest: number | null = null;
+  for (let level = 1; level <= 9; level++) deepest = await addFolder(`L${level}`, deepest);
+  const top = await addFolder("Top");
+  await addFolder("Below", top);
+  expect((await asha.call("patch", `/folders/${top}`, { parentId: deepest })).status).toBe(400);
+  expect((await asha.call("patch", `/folders/${await addFolder("Single")}`, { parentId: deepest })).status).toBe(204);
+});
+
 test("a folder from another collection is refused", async () => {
   const mine = (await asha.call("post", "/collections", { name: "Mine", teamId: null })).body.id;
   const elsewhere = await addFolder("F");

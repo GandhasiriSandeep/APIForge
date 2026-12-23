@@ -287,6 +287,7 @@ export const api = {
   listedRequest: (token: string, id: number) => call<{ name: string; content: RequestContent }>(`/marketplace/requests/${id}`, { token }),
   addFolder: (token: string, collectionId: number, name: string, parentId: number | null) =>
     call<{ id: number }>(`/collections/${collectionId}/folders`, { token, body: { name, parentId } }),
+  moveFolder: (token: string, id: number, parentId: number | null) => call<null>(`/folders/${id}`, { token, method: "PATCH", body: { parentId } }),
   renameFolder: (token: string, id: number, name: string) => call<null>(`/folders/${id}`, { token, method: "PATCH", body: { name } }),
   deleteFolder: (token: string, id: number) => call<null>(`/folders/${id}`, { token, method: "DELETE" }),
 
@@ -301,6 +302,7 @@ export const api = {
     call<{ id: number }>(`/requests/${id}/versions/${number}/comments`, { token, body: { body } }),
   deleteComment: (token: string, id: number, number: number, commentId: number) =>
     call<null>(`/requests/${id}/versions/${number}/comments/${commentId}`, { token, method: "DELETE" }),
+  moveRequest: (token: string, id: number, folderId: number | null) => call<null>(`/requests/${id}`, { token, method: "PATCH", body: { folderId } }),
   renameRequest: (token: string, id: number, name: string) => call<null>(`/requests/${id}`, { token, method: "PATCH", body: { name } }),
   deleteRequest: (token: string, id: number) => call<null>(`/requests/${id}`, { token, method: "DELETE" }),
 

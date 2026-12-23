@@ -234,3 +234,4 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--line); }
 }
 .button-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.folder-select { max-width: 260px; }

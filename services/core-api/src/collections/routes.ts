@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { importedFile, named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
+import { folderChange, importedFile, named, newCollection, newFolder, newRequest, newVersion, requestChange, type Collections } from "./collections.js";
 import { publication, search, type Marketplace } from "./marketplace.js";
 import { toOpenApi } from "./openapi-export.js";
 import { newPermission, type Permissions } from "./permissions.js";
@@ -78,7 +78,10 @@ export function collectionRoutes(collections: Collections, versions: Versions, p
     res.status(201).json(await collections.addFolder(res.locals.user, id.parse(req.params.id), newFolder.parse(req.body)));
   });
   router.patch("/folders/:id", async (req, res) => {
-    await collections.renameFolder(res.locals.user, id.parse(req.params.id), named.parse(req.body).name);
+    const folderId = id.parse(req.params.id);
+    const change = folderChange.parse(req.body);
+    if ("name" in change) await collections.renameFolder(res.locals.user, folderId, change.name);
+    else await collections.moveFolder(res.locals.user, folderId, change.parentId);
     res.status(204).end();
   });
   router.delete("/folders/:id", async (req, res) => {
@@ -110,7 +113,10 @@ export function collectionRoutes(collections: Collections, versions: Versions, p
     res.status(204).end();
   });
   router.patch("/requests/:id", async (req, res) => {
-    await collections.renameRequest(res.locals.user, id.parse(req.params.id), named.parse(req.body).name);
+    const requestId = id.parse(req.params.id);
+    const change = requestChange.parse(req.body);
+    if ("name" in change) await collections.renameRequest(res.locals.user, requestId, change.name);
+    else await collections.moveRequest(res.locals.user, requestId, change.folderId);
     res.status(204).end();
   });
   router.delete("/requests/:id", async (req, res) => {

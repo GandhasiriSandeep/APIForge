@@ -94,6 +94,8 @@ An admin of a collection can share it with single people, or with a team they ar
 
 In a team's own collections, owners and admins of the team are admins, members are editors and viewers are viewers. Whoever created a collection is its admin too. Sharing only adds to this, and viewers of a team stay viewers when their team is given more.
 
+Requests and folders can be moved to another folder of the same collection on its page. Folders nest up to 10 levels.
+
 A fork is a separate copy with the newest version of every request.
 
 Requests are stored as typed, so a token typed under Auth is visible to everyone who can open the collection. Use a secret variable instead; the app says so when you save.

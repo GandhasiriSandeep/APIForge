@@ -20,6 +20,9 @@ export const named = z.object({ name });
 export const newCollection = z.object({ name, teamId: z.number().int().nullable() });
 export const importedFile = z.object({ teamId: z.number().int().nullable(), file: z.string().max(10_000_000, "A file can have up to 10 MB") });
 export const newFolder = z.object({ name, parentId: z.number().int().nullable() });
+const place = z.number().int().nullable();
+export const folderChange = z.union([named, z.object({ parentId: place })]);
+export const requestChange = z.union([named, z.object({ folderId: place })]);
 export const newRequest = z.object({ name, folderId: z.number().int().nullable(), content: requestContent, comment });
 export const newVersion = z.object({ content: requestContent, comment, isBreakingChange: z.boolean() });
 
@@ -48,6 +51,8 @@ function levelInTeam(role: Role | null, isCreator: boolean) {
 }
 
 const missing = (what: string) => new ApiError(404, "not_found", `That ${what} does not exist or is not shared with you`);
+
+const tooDeep = () => new ApiError(400, "too_deep", `Folders can be nested ${MAX_FOLDER_DEPTH} levels deep`);
 
 /** Told about every change once it is stored. */
 export type Listener = {
@@ -294,7 +299,7 @@ export function createCollections(pool: Pool, environments: Environments, listen
       await access(pool, user, collectionId, "edit");
       let depth = 1;
       for (let parent = parentId; parent !== null; parent = await folderIn(pool, collectionId, parent)) depth++;
-      if (depth > MAX_FOLDER_DEPTH) throw new ApiError(400, "too_deep", `Folders can be nested ${MAX_FOLDER_DEPTH} levels deep`);
+      if (depth > MAX_FOLDER_DEPTH) throw tooDeep();
       const id = await insertFolder(pool, collectionId, parentId, name);
       await listener.changed(collectionId);
       return { id };
@@ -303,6 +308,25 @@ export function createCollections(pool: Pool, environments: Environments, listen
     async renameFolder(user: User, id: number, name: string) {
       const collection = await accessVia(pool, user, "folders", id, "edit");
       await pool.execute("UPDATE folders SET name = ? WHERE id = ?", [name, id]);
+      await listener.changed(collection.id);
+    },
+
+    async moveFolder(user: User, id: number, parentId: number | null) {
+      const collection = await accessVia(pool, user, "folders", id, "edit");
+      await transaction(pool, async (db) => {
+        // One move at a time, or two could each put a folder inside the other.
+        await db.execute("SELECT id FROM collections WHERE id = ? FOR UPDATE", [collection.id]);
+        let depth = 0;
+        for (let parent = parentId; parent !== null; parent = await folderIn(db, collection.id, parent)) {
+          if (parent === id) throw new ApiError(400, "inside_itself", "A folder cannot be moved into itself");
+          depth++;
+        }
+        const [folders] = await db.execute<RowDataPacket[]>("SELECT id, parent_id FROM folders WHERE collection_id = ?", [collection.id]);
+        const childrenOf = Map.groupBy(folders, (f) => f.parent_id as number | null);
+        const height = (folderId: number): number => 1 + Math.max(0, ...(childrenOf.get(folderId) ?? []).map((f) => height(f.id)));
+        if (depth + height(id) > MAX_FOLDER_DEPTH) throw tooDeep();
+        await db.execute("UPDATE folders SET parent_id = ? WHERE id = ?", [parentId, id]);
+      });
       await listener.changed(collection.id);
     },
 
@@ -428,6 +452,13 @@ export function createCollections(pool: Pool, environments: Environments, listen
     async renameRequest(user: User, id: number, name: string) {
       const collection = await accessVia(pool, user, "api_definitions", id, "edit");
       await pool.execute("UPDATE api_definitions SET name = ? WHERE id = ?", [name, id]);
+      await listener.changed(collection.id);
+    },
+
+    async moveRequest(user: User, id: number, folderId: number | null) {
+      const collection = await accessVia(pool, user, "api_definitions", id, "edit");
+      if (folderId !== null) await folderIn(pool, collection.id, folderId);
+      await pool.execute("UPDATE api_definitions SET folder_id = ? WHERE id = ?", [folderId, id]);
       await listener.changed(collection.id);
     },
 

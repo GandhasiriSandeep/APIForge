@@ -752,6 +752,28 @@ test("a viewer downloads a collection as a Postman file", async () => {
   expect(JSON.parse(await saved!.blob.text())).toEqual(file);
 });
 
+test("requests and folders move to another folder", async () => {
+  await openEditor({
+    "/api/v1/collections": { body: [collection({ folders: [{ id: 8, parentId: null, name: "Admin" }, { id: 9, parentId: 8, name: "Refunds" }, { id: 12, parentId: null, name: "Old" }] })] },
+    "PATCH /api/v1/requests/20": { status: 204, body: null },
+    "PATCH /api/v1/folders/8": { status: 400, body: { error: { code: "too_deep", message: "Too deep" } } },
+  });
+  await userEvent.click(await screen.findByRole("link", { name: "Manage Orders" }));
+  const place = await screen.findByLabelText<HTMLSelectElement>("Folder of request Get order");
+  expect(place.selectedOptions[0]!.text).toBe("In Admin / Refunds");
+  await userEvent.selectOptions(place, "At the top");
+  expect(calls).toContainEqual(expect.objectContaining({ path: "/api/v1/requests/20", body: { folderId: null } }));
+
+  // Not into itself or a folder inside it.
+  const inside = screen.getByLabelText<HTMLSelectElement>("Place of folder Admin");
+  expect([...inside.options].map((o) => o.text)).toEqual(["At the top", "In Old"]);
+  await vi.waitFor(() => expect(inside.disabled).toBe(false));
+  await userEvent.selectOptions(inside, "In Old");
+  expect(calls).toContainEqual(expect.objectContaining({ path: "/api/v1/folders/8", body: { parentId: 12 } }));
+  expect(await screen.findByText("Too deep")).toBeTruthy();
+  expect(inside.selectedOptions[0]!.text).toBe("At the top");
+});
+
 test("the OpenAPI download says what has no place in the file", async () => {
   const file = { openapi: "3.0.3" };
   await openEditor({

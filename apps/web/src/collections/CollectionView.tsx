@@ -82,7 +82,6 @@ function Contents({ token, collection, busy, change }: ContentsProps) {
   // The view around this shows a failure.
   const run = (action: () => Promise<unknown>) => void change(action).catch(() => {});
   const folders = folderPaths(collection);
-  const pathOf = (folderId: number | null) => folders.find((f) => f.id === folderId)?.path;
 
   return (
     <>
@@ -92,12 +91,15 @@ function Contents({ token, collection, busy, change }: ContentsProps) {
         <table className="members">
           <tbody>
             {folders.map(({ id, path }) => {
-              const { name } = collection.folders.find((f) => f.id === id)!;
+              const { name, parentId } = collection.folders.find((f) => f.id === id)!;
               return (
                 <tr key={id}>
                   <td>
                     <NameForm key={name} label={`Name of folder ${path}`} name={name} busy={busy} onRename={(next) => run(() => api.renameFolder(token, id, next))} />
                     {path !== name && <div className="muted">{path}</div>}
+                  </td>
+                  <td>
+                    <FolderSelect label={`Place of folder ${path}`} folders={folderPaths(collection, id)} value={parentId} disabled={busy} onChange={(next) => run(() => api.moveFolder(token, id, next))} />
                   </td>
                   <td>
                     <ConfirmButton label="Delete" confirmLabel="Delete with contents" disabled={busy} onConfirm={() => run(() => api.deleteFolder(token, id))} />
@@ -118,9 +120,11 @@ function Contents({ token, collection, busy, change }: ContentsProps) {
               <td>
                 <NameForm key={r.name} label={`Name of request ${r.name}`} name={r.name} busy={busy} onRename={(next) => run(() => api.renameRequest(token, r.id, next))} />
                 <div className="muted">
-                  {r.method}
-                  {r.folderId !== null && ` in ${pathOf(r.folderId)}`}, version {r.version}
+                  {r.method}, version {r.version}
                 </div>
+              </td>
+              <td>
+                <FolderSelect label={`Folder of request ${r.name}`} folders={folders} value={r.folderId} disabled={busy} onChange={(next) => run(() => api.moveRequest(token, r.id, next))} />
               </td>
               <td>
                 <ConfirmButton label="Delete" confirmLabel="Delete all versions" disabled={busy} onConfirm={() => run(() => api.deleteRequest(token, r.id))} />
@@ -147,19 +151,26 @@ function AddFolder({ folders, busy, onAdd }: { folders: { id: number; path: stri
     >
       <label htmlFor="new-folder">New folder</label>
       <input id="new-folder" required maxLength={255} value={name} onChange={(e) => setName(e.target.value)} />
-      {folders.length > 0 && (
-        <select aria-label="Inside" value={parentId ?? ""} onChange={(e) => setParentId(e.target.value ? Number(e.target.value) : null)}>
-          <option value="">At the top</option>
-          {folders.map((f) => (
-            <option key={f.id} value={f.id}>
-              In {f.path}
-            </option>
-          ))}
-        </select>
-      )}
+      <FolderSelect label="Inside" folders={folders} value={parentId} onChange={setParentId} />
       <button className="button" disabled={busy}>
         Add folder
       </button>
     </form>
+  );
+}
+
+type FolderSelectProps = { label: string; folders: { id: number; path: string }[]; value: number | null; disabled?: boolean; onChange: (folderId: number | null) => void };
+
+function FolderSelect({ label, folders, value, disabled, onChange }: FolderSelectProps) {
+  if (!folders.length) return null;
+  return (
+    <select className="folder-select" aria-label={label} value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+      <option value="">At the top</option>
+      {folders.map((f) => (
+        <option key={f.id} value={f.id}>
+          In {f.path}
+        </option>
+      ))}
+    </select>
   );
 }
