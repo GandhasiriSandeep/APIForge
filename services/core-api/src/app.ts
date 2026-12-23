@@ -11,7 +11,8 @@ import { createEnvironments } from "./environments/environments.js";
 import { environmentRoutes } from "./environments/routes.js";
 import type { SecretBox } from "./environments/secret-box.js";
 import { runHandler } from "./runs/runs.js";
-import { listTeams } from "./teams/teams.js";
+import { teamRoutes } from "./teams/routes.js";
+import { createTeams } from "./teams/teams.js";
 import { errorHandler, notFound } from "./errors.js";
 
 export type AppDeps = {
@@ -61,9 +62,7 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   api.get("/me", (_req, res) => {
     res.json(res.locals.user);
   });
-  api.get("/teams", async (_req, res) => {
-    res.json(await listTeams(pool, res.locals.user));
-  });
+  api.use("/teams", teamRoutes(createTeams(pool)));
   const environments = createEnvironments(pool, secrets);
   api.use("/environments", environmentRoutes(environments));
   api.post("/runs", runHandler({ pool, environments, runnerUrl }));

@@ -242,3 +242,59 @@ test("an environment that may not be changed is read-only", async () => {
   expect(screen.getByLabelText<HTMLInputElement>("Variable 1 value").disabled).toBe(true);
   expect(screen.queryByLabelText("Variable 3 key")).toBeNull();
 });
+
+const person = (userId: number, name: string, role: string) => ({ userId, email: `${name.toLowerCase()}@example.com`, displayName: name, role });
+const team = (role: string, members = [person(1, "Asha", role), person(2, "Ben", "member"), person(3, "Chitra", "owner")]) => ({ id: 7, name: "Payments", role, members });
+const teamRoutes = (role: string) => ({ "/api/v1/teams": { body: [{ id: 7, name: "Payments", role }] }, "/api/v1/teams/7": { body: team(role) } });
+async function openTeam(role: string, routes: Record<string, Reply> = {}) {
+  await openEditor({ ...teamRoutes(role), ...routes });
+  await userEvent.click(screen.getByRole("link", { name: "Teams" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Payments" }));
+  await screen.findByText("ben@example.com");
+}
+
+test("creating a team opens it", async () => {
+  await openEditor({ "POST /api/v1/teams": { status: 201, body: { id: 7, name: "Payments", role: "owner" } }, "/api/v1/teams/7": { body: team("owner") } });
+  await userEvent.click(screen.getByRole("link", { name: "Teams" }));
+  await userEvent.type(await screen.findByLabelText("New team"), "Payments");
+  await userEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect(await screen.findByText("ben@example.com")).toBeTruthy();
+});
+
+test("an admin adds people and changes roles, but not owners", async () => {
+  const after = team("admin", [...team("admin").members, person(4, "Dev", "viewer")]);
+  await openTeam("admin", {
+    "POST /api/v1/teams/7/members": { status: 201, body: after },
+    "PUT /api/v1/teams/7/members/2": { body: team("admin", [person(1, "Asha", "admin"), person(2, "Ben", "viewer")]) },
+  });
+  expect(screen.queryByLabelText("Role of Chitra")).toBeNull();
+  const choices = [...screen.getByLabelText<HTMLSelectElement>("Role of the new member").options].map((o) => o.value);
+  expect(choices).toEqual(["admin", "member", "viewer"]);
+
+  await userEvent.type(screen.getByLabelText("Add by email"), "dev@example.com");
+  await userEvent.selectOptions(screen.getByLabelText("Role of the new member"), "viewer");
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("dev@example.com")).toBeTruthy();
+  expect(calls.find((c) => c.path.endsWith("/members"))!.body).toEqual({ email: "dev@example.com", role: "viewer" });
+
+  await userEvent.selectOptions(screen.getByLabelText("Role of Ben"), "viewer");
+  await vi.waitFor(() => expect(calls.find((c) => c.path.endsWith("/members/2"))!.body).toEqual({ role: "viewer" }));
+});
+
+test("a refused change says why", async () => {
+  await openTeam("owner", { "POST /api/v1/teams/7/members": { status: 404, body: { error: { code: "unknown_user", message: "Ask them to sign in once." } } } });
+  await userEvent.type(screen.getByLabelText("Add by email"), "new@example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  expect(await screen.findByText("Ask them to sign in once.")).toBeTruthy();
+});
+
+test("a member sees the team and can only leave it", async () => {
+  await openTeam("member", { "DELETE /api/v1/teams/7/members/1": { body: null } });
+  expect(screen.queryByLabelText("Add by email")).toBeNull();
+  expect(screen.queryByLabelText("Role of Ben")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Delete team" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Leave team" }));
+  await userEvent.click(screen.getByRole("button", { name: "Leave Payments" }));
+  await vi.waitFor(() => expect(screen.queryByText("ben@example.com")).toBeNull());
+  expect(calls.some((c) => c.path === "/api/v1/teams/7/members/1")).toBe(true);
+});

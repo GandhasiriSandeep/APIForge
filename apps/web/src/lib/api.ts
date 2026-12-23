@@ -49,7 +49,10 @@ export type Environment = {
 export type NewEnvironment = { name: string } & ({ scope: "personal" | "global" } | { scope: "team"; teamId: number });
 /** Leaving out `value` keeps the stored value of the secret with that `id`. */
 export type EnvironmentContent = { name: string; variables: { id?: number; key: string; value?: string; isSecret: boolean }[] };
-export type Team = { id: number; name: string; role: "owner" | "admin" | "member" | "viewer" };
+export type Role = "owner" | "admin" | "member" | "viewer";
+export type Team = { id: number; name: string; /** The signed-in person's own role. */ role: Role };
+export type Member = { userId: number; email: string; displayName: string | null; role: Role };
+export type TeamDetails = Team & { members: Member[] };
 
 export class ApiError extends Error {
   constructor(
@@ -60,7 +63,7 @@ export class ApiError extends Error {
   }
 }
 
-type Options = { token?: string; method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal };
+type Options = { token?: string; method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; signal?: AbortSignal };
 
 async function call<T>(path: string, { token, body, signal, method = body === undefined ? "GET" : "POST" }: Options = {}): Promise<T> {
   const headers: Record<string, string> = {};
@@ -83,8 +86,17 @@ export const api = {
   config: () => call<PublicConfig>("/config"),
   devToken: (email: string) => call<{ token: string }>("/dev/token", { body: { email } }),
   me: (token: string) => call<User>("/me", { token }),
-  teams: (token: string) => call<Team[]>("/teams", { token }),
   run: (token: string, body: RunRequest, signal: AbortSignal) => call<RunResult>("/runs", { token, body, signal }),
+
+  teams: (token: string) => call<Team[]>("/teams", { token }),
+  team: (token: string, id: number) => call<TeamDetails>(`/teams/${id}`, { token }),
+  createTeam: (token: string, name: string) => call<Team>("/teams", { token, body: { name } }),
+  renameTeam: (token: string, id: number, name: string) => call<Team>(`/teams/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteTeam: (token: string, id: number) => call<null>(`/teams/${id}`, { token, method: "DELETE" }),
+  addMember: (token: string, id: number, email: string, role: Role) => call<TeamDetails>(`/teams/${id}/members`, { token, body: { email, role } }),
+  setRole: (token: string, id: number, userId: number, role: Role) =>
+    call<TeamDetails>(`/teams/${id}/members/${userId}`, { token, method: "PUT", body: { role } }),
+  removeMember: (token: string, id: number, userId: number) => call<null>(`/teams/${id}/members/${userId}`, { token, method: "DELETE" }),
 
   environments: (token: string) => call<Environment[]>("/environments", { token }),
   createEnvironment: (token: string, body: NewEnvironment) => call<Environment>("/environments", { token, body }),

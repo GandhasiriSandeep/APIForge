@@ -2,6 +2,8 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql
 import { z } from "zod";
 import { isDuplicateKey } from "../db/errors.js";
 import { ApiError } from "../errors.js";
+import { teamRole } from "../teams/teams.js";
+import { transaction } from "../db/transaction.js";
 import type { Variable } from "../runs/resolve.js";
 import type { User } from "../users/users.js";
 import type { SecretBox } from "./secret-box.js";
@@ -134,9 +136,7 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
 
     /** Replaces the name and all variables. The last save wins. */
     async save(user: User, id: number, content: z.infer<typeof environmentContent>): Promise<Environment> {
-      const connection = await pool.getConnection();
-      try {
-        await connection.beginTransaction();
+      await transaction(pool, async (connection) => {
         await connection.execute("SELECT id FROM environments WHERE id = ? FOR UPDATE", [id]);
         await editable(connection, user, id);
 
@@ -152,13 +152,7 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
           await connection.query("INSERT INTO environment_variables (id, environment_id, var_key, var_value, is_secret) VALUES ?", [rows]);
         }
         await connection.execute("UPDATE environments SET name = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [content.name, id]);
-        await connection.commit();
-      } catch (err) {
-        await connection.rollback();
-        throw err;
-      } finally {
-        connection.release();
-      }
+      });
       return get(user, id);
     },
 
@@ -207,8 +201,3 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
   }
 }
 export type Environments = ReturnType<typeof createEnvironments>;
-
-async function teamRole(pool: Pool, user: User, teamId: number): Promise<string | null> {
-  const [rows] = await pool.execute<RowDataPacket[]>("SELECT role FROM team_members WHERE team_id = ? AND user_id = ?", [teamId, user.id]);
-  return rows[0]?.role ?? null;
-}

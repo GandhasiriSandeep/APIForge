@@ -1,5 +1,6 @@
 import type { RequestHandler } from "express";
 import type { Pool } from "mysql2/promise";
+import { audit } from "../audit.js";
 import type { Environments } from "../environments/environments.js";
 import { ApiError } from "../errors.js";
 import type { User } from "../users/users.js";
@@ -53,12 +54,8 @@ async function callRunner(runnerUrl: string, wire: WireRequest, signal: AbortSig
 /** One entry per environment, written before the request goes out. */
 async function auditSecrets(pool: Pool, user: User, used: Variable[], target: { method: string; host: string }) {
   for (const [environmentId, list] of Map.groupBy(used, (v) => v.environmentId)) {
-    const metadata = JSON.stringify({ keys: list.map((v) => v.key), ...target });
-    await pool.execute("INSERT INTO audit_log (actor_id, action, entity_type, entity_id, metadata) VALUES (?, 'secret.used', 'environment', ?, ?)", [
-      user.id,
-      environmentId,
-      metadata,
-    ]);
+    const metadata = { keys: list.map((v) => v.key), ...target };
+    await audit(pool, user, { action: "secret.used", entityType: "environment", entityId: environmentId, metadata });
   }
 }
 

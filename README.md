@@ -43,6 +43,17 @@ The web app posts a request to `POST /api/v1/runs`. The Core API adds auth and b
 
 The runner refuses private, loopback and cloud metadata addresses, also when a DNS name or a redirect leads there. To let people call APIs on your own network, list the ranges in `OPEN_PRIVATE_CIDRS`, and open them in the NetworkPolicy in `deploy/k8s/runner.yaml` too. A request may take 30 seconds (`TIMEOUT_MS`) and return 5 MB (`MAX_RESPONSE_BYTES`); a longer response is cut off.
 
+## Teams
+
+| | Owner | Admin | Member | Viewer |
+| --- | --- | --- | --- | --- |
+| Use what the team shares | yes | yes | yes | yes |
+| Edit it | yes | yes | yes | |
+| Rename the team, manage people | yes | yes, except owners | | |
+| Delete the team | yes | | | |
+
+A team always has at least one owner. People can be added once they have signed in to APIForge.
+
 ## Environments
 
 Write `{{name}}` in a request to use a variable. A person can have one personal and one team environment active at a time, and the global environment always applies. If a variable is in more than one, personal wins over team, and team wins over global.

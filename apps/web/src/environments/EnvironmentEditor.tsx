@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
 import { useNavigate } from "react-router";
+import { ConfirmButton } from "../layout/ConfirmButton";
 import { CloseIcon } from "../layout/icons";
 import { api, type Environment, type EnvironmentContent } from "../lib/api";
 import { environmentsKey } from "./use-environments";
@@ -21,7 +21,6 @@ const BLANK: Row = { key: "", value: "", isSecret: false };
 export function EnvironmentEditor({ token, environment, draft, onDraft }: Props) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [confirming, setConfirming] = useState(false);
   const { canEdit } = environment;
   const shown = draft ?? toDraft(environment);
 
@@ -54,14 +53,14 @@ export function EnvironmentEditor({ token, environment, draft, onDraft }: Props)
   const error = save.error ?? remove.error;
   const rows = canEdit ? [...shown.variables, BLANK] : shown.variables;
   return (
-    <main className="env-editor">
+    <main className="detail">
       <form
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate({ name: shown.name, variables: shown.variables.filter((v) => v.key || v.value) });
         }}
       >
-        <div className="env-title">
+        <div className="detail-title">
           <input
             aria-label="Environment name"
             required
@@ -72,20 +71,7 @@ export function EnvironmentEditor({ token, environment, draft, onDraft }: Props)
           />
           {canEdit && (
             <>
-              {confirming ? (
-                <>
-                  <button type="button" className="button" onClick={() => remove.mutate()} disabled={remove.isPending}>
-                    Delete for good
-                  </button>
-                  <button type="button" className="button quiet" onClick={() => setConfirming(false)}>
-                    Keep
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="button quiet" onClick={() => setConfirming(true)}>
-                  Delete
-                </button>
-              )}
+              <ConfirmButton label="Delete" confirmLabel="Delete for good" disabled={remove.isPending} onConfirm={() => remove.mutate()} />
               <button className="button primary" disabled={!draft || save.isPending}>
                 Save
               </button>

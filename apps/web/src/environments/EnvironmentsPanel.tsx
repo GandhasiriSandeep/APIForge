@@ -1,7 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { NavLink, useNavigate } from "react-router";
 import { api, type Environment, type NewEnvironment, type User } from "../lib/api";
+import { useTeams } from "../teams/use-teams";
 import { environmentsKey, type EnvironmentsQuery } from "./use-environments";
 
 type Props = { token: string; user: User; environments: EnvironmentsQuery; hasDraft: (id: number) => boolean };
@@ -24,7 +25,7 @@ export function EnvironmentsPanel({ token, user, environments, hasDraft }: Props
       {[...groups].map(([title, members]) => (
         <section key={title}>
           <h3>{title}</h3>
-          <ul className="env-list">
+          <ul className="side-list">
             {members.map((e) => (
               <li key={e.id}>
                 <NavLink to={`/environments/${e.id}`}>
@@ -43,7 +44,7 @@ export function EnvironmentsPanel({ token, user, environments, hasDraft }: Props
 function NewEnvironmentForm({ token, canAddGlobal }: { token: string; canAddGlobal: boolean }) {
   const [name, setName] = useState("");
   const [owner, setOwner] = useState("personal");
-  const teams = useQuery({ queryKey: ["teams"], queryFn: () => api.teams(token) });
+  const teams = useTeams(token);
   const editableTeams = (teams.data ?? []).filter((t) => t.role !== "viewer");
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -59,7 +60,7 @@ function NewEnvironmentForm({ token, canAddGlobal }: { token: string; canAddGlob
 
   return (
     <form
-      className="new-env"
+      className="side-form"
       onSubmit={(e) => {
         e.preventDefault();
         create.mutate(owner === "personal" || owner === "global" ? { name, scope: owner } : { name, scope: "team", teamId: Number(owner) });

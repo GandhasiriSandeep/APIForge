@@ -6,13 +6,15 @@ import { EnvironmentsPanel } from "../environments/EnvironmentsPanel";
 import { useActiveEnvironments, useEnvironments } from "../environments/use-environments";
 import type { User } from "../lib/api";
 import { RequestEditor } from "../requests/RequestEditor";
+import { TeamsPanel } from "../teams/TeamsPanel";
+import { TeamView } from "../teams/TeamView";
 import { CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
 
 const SECTIONS = [
   { path: "/collections", name: "Collections", Icon: CollectionsIcon, about: "Saved requests, grouped in folders and shared with your team." },
   { path: "/environments", name: "Environments", Icon: EnvironmentsIcon },
   { path: "/history", name: "History", Icon: HistoryIcon, about: "The requests you sent in the last 30 days." },
-  { path: "/teams", name: "Teams", Icon: TeamsIcon, about: "The people you share collections and environments with." },
+  { path: "/teams", name: "Teams", Icon: TeamsIcon },
   { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon, about: "Collections that other teams have made public." },
 ];
 
@@ -22,6 +24,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const [active, setActive] = useActiveEnvironments(user.id, list);
   const [drafts, setDrafts] = useState<Record<number, EnvironmentDraft | undefined>>({});
   const openId = Number(useMatch("/environments/:id")?.params.id);
+  const teamId = Number(useMatch("/teams/:id")?.params.id);
   const open = list.find((e) => e.id === openId);
 
   return (
@@ -51,6 +54,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
             path="/environments/*"
             element={<EnvironmentsPanel token={token} user={user} environments={environments} hasDraft={(id) => drafts[id] !== undefined} />}
           />
+          <Route path="/teams/*" element={<TeamsPanel token={token} />} />
           {SECTIONS.filter((s) => s.about).map(({ path, name, about }) => (
             <Route
               key={path}
@@ -76,7 +80,8 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
           onDraft={(draft) => setDrafts((all) => ({ ...all, [open.id]: draft }))}
         />
       )}
-      <RequestEditor token={token} hidden={open !== undefined} environments={list} active={active} />
+      {teamId > 0 && <TeamView key={teamId} token={token} teamId={teamId} userId={user.id} />}
+      <RequestEditor token={token} hidden={open !== undefined || teamId > 0} environments={list} active={active} />
     </div>
   );
 }
