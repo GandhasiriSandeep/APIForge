@@ -49,7 +49,7 @@ beforeAll(async () => {
     logger: pino({ level: "silent" }),
     verify: dev.verify,
     publicConfig: { authMode: "dev" },
-    runnerUrl: "http://127.0.0.1:1",
+    runnerUrl: "http://127.0.0.1:1", grpcRunnerUrl: "http://127.0.0.1:1",
     secrets: createSecretBox(Buffer.alloc(32).toString("base64")),
   });
   [asha, viewer, outsider, member, guest] = [await signIn("asha"), await signIn("viewer"), await signIn("outsider"), await signIn("member"), await signIn("guest")];

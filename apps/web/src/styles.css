@@ -162,6 +162,7 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 [data-method="PUT"] { --method: light-dark(#1f62b5, #80b6f7); }
 [data-method="PATCH"] { --method: light-dark(#7c3fa6, #cd9df0); }
 [data-method="DELETE"] { --method: light-dark(#b3261e, #ff9b93); }
+[data-method="GRPC"] { --method: light-dark(#0b7285, #66d0e0); }
 
 .urlbar { display: flex; gap: 8px; padding: 12px; }
 .urlbar select, .urlbar input { padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
@@ -197,10 +198,15 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 
 .type-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .type-row select, .fields input, .fields select { padding: 6px 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.grpc-row { flex-wrap: wrap; }
+.grpc-row select { max-width: 100%; }
+.proto-file { display: inline-flex; gap: 6px; font: 12px/1.5 var(--mono); }
+.request-details > p { margin: 0 0 8px; }
 .fields { display: grid; grid-template-columns: max-content minmax(0, 420px); gap: 8px 14px; align-items: center; }
 .fields input { font-family: var(--mono); font-size: 13px; }
 
 .response { display: flex; flex-direction: column; }
+.response-message { margin: 0 0 8px; overflow-wrap: anywhere; }
 .response-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 8px; }
 .response-bar h2 { margin: 0; }
 .status { font-weight: 700; }

@@ -33,3 +33,12 @@ test("files are saved by name, and come back without their contents", () => {
   expect(binary.body).toEqual({ type: "binary", fileName: "a.png" });
   expect(fromContent(binary).body).toMatchObject({ type: "binary", fileName: "a.png" });
 });
+
+test("a gRPC request is saved with its method, message and .proto files", () => {
+  const grpc = { service: "a.S", method: "M", protos: [{ name: "a.proto", content: "x" }] };
+  const edited = { ...draft, method: "GRPC" as const, url: "h:443", grpc, body: { ...draft.body, content: "{}" } };
+  const content = toContent(edited);
+  expect(content).toMatchObject({ method: "GRPC", params: [], body: { type: "json", content: "{}" }, grpc });
+  expect(toContent(fromContent(content))).toEqual(content);
+  expect(toContent({ ...edited, method: "GET" })).not.toHaveProperty("grpc");
+});

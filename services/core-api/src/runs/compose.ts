@@ -11,8 +11,27 @@ type Upload = z.infer<typeof upload>;
 const MAX_UPLOAD_BYTES = 10_000_000;
 
 const activeId = z.number().int().nullable().default(null);
+export const activeEnvironments = z.object({ personalId: activeId, teamId: activeId }).prefault({});
+export const pairsSchema = z.array(pair);
 
 export const methodSchema = z.enum(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
+/** Every request has a method. "GRPC" marks one that calls the gRPC method in its `grpc` part. */
+export const anyMethodSchema = z.enum([...methodSchema.options, "GRPC"]);
+
+const MAX_PROTO_LENGTH = 1_000_000;
+export const protosSchema = z
+  .array(z.object({ name: z.string().min(1).max(255), content: z.string() }))
+  .refine((files) => files.reduce((sum, f) => sum + f.content.length, 0) <= MAX_PROTO_LENGTH, "The .proto files of a request can have up to 1 MB together");
+/** Without `protos`, the server is asked to describe its own methods. */
+export const grpcTarget = z.object({ service: z.string().max(255), method: z.string().max(255), protos: protosSchema });
+
+/** For use in `refine`, on requests both as sent and as saved. */
+export function fitsProtocol({ method, grpc, body }: { method: string; grpc?: unknown; body: { type: string } }) {
+  if (method !== "GRPC") return grpc === undefined;
+  return grpc !== undefined && (body.type === "none" || body.type === "json");
+}
+export const PROTOCOL_ERROR = "Only a gRPC request has a service, and its message is JSON";
+
 export const authSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("none") }),
   z.object({ type: z.literal("bearer"), token: z.string() }),
@@ -22,7 +41,7 @@ export const authSchema = z.discriminatedUnion("type", [
 
 /** A request as edited in the web app, with auth and body still in structured form. */
 export const runRequest = z.object({
-  method: methodSchema,
+  method: anyMethodSchema,
   url: z.string().trim().min(1),
   headers: z.array(pair),
   auth: authSchema,
@@ -34,8 +53,9 @@ export const runRequest = z.object({
     z.object({ type: z.literal("form-data"), fields: z.array(z.union([z.object({ key: z.string().min(1), file: upload }), pair])) }),
     z.object({ type: z.literal("binary"), file: upload }),
   ]).refine((body) => uploadedBytes(body) <= MAX_UPLOAD_BYTES, "The files of a request can have up to 10 MB together"),
-  environments: z.object({ personalId: activeId, teamId: activeId }).prefault({}),
-});
+  grpc: grpcTarget.refine((g) => g.service && g.method, "Choose a method to call").optional(),
+  environments: activeEnvironments,
+}).refine(fitsProtocol, PROTOCOL_ERROR);
 export type RunRequest = z.infer<typeof runRequest>;
 
 function uploadedBytes(body: { type: string; file?: Upload; fields?: { key: string; file?: Upload }[] }) {
@@ -91,6 +111,20 @@ export function compose(request: RunRequest): WireRequest {
       return { method, url, headers, body: multipart(request.body.fields, boundary).toString("base64"), bodyEncoding: "base64" };
     }
   }
+}
+
+export type GrpcWireRequest = { url: string; headers: Header[]; service: string; method: string; message: string; protos: { name: string; content: string }[] };
+
+/** Auth goes into the metadata, which are the headers of gRPC. */
+export function composeGrpc(request: RunRequest & { grpc: NonNullable<RunRequest["grpc"]> }): GrpcWireRequest {
+  const { auth, body, grpc } = request;
+  const { url, headers } = compose({
+    ...request,
+    // There is no query string to put a key in.
+    auth: auth.type === "apikey" ? { ...auth, in: "header" } : auth,
+    body: { type: "none" },
+  });
+  return { url, headers, ...grpc, message: body.type === "json" ? body.content : "" };
 }
 
 function multipart(fields: ({ key: string; value: string } | { key: string; file: Upload })[], boundary: string) {

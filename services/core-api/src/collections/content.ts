@@ -1,6 +1,6 @@
 import type { RowDataPacket } from "mysql2/promise";
 import { z } from "zod";
-import { authSchema, methodSchema } from "../runs/compose.js";
+import { anyMethodSchema, authSchema, fitsProtocol, grpcTarget, PROTOCOL_ERROR } from "../runs/compose.js";
 
 /** A table row as shown in the editor. Switched-off rows are saved too. */
 const row = z.object({ key: z.string(), value: z.string(), enabled: z.boolean() });
@@ -10,7 +10,7 @@ const formRow = row.extend({ isFile: z.boolean() });
 
 /** What a version stores: the request as edited, with variables not filled in. */
 export const requestContent = z.object({
-  method: methodSchema,
+  method: anyMethodSchema,
   url: z.string().max(20_000),
   params: z.array(row),
   headers: z.array(row),
@@ -23,14 +23,16 @@ export const requestContent = z.object({
     z.object({ type: z.literal("form-data"), fields: z.array(formRow) }),
     z.object({ type: z.literal("binary"), fileName: z.string() }),
   ]),
-});
+  /** Only on a gRPC request, where `url` is host:port and `headers` are the metadata. */
+  grpc: grpcTarget.optional(),
+}).refine(fitsProtocol, PROTOCOL_ERROR);
 export type RequestContent = z.infer<typeof requestContent>;
 
-export const CONTENT_COLUMNS = ["method", "url", "query_params", "headers", "auth_config", "body_type", "body_content"];
+export const CONTENT_COLUMNS = ["method", "url", "query_params", "headers", "auth_config", "body_type", "body_content", "grpc_service", "grpc_method", "grpc_protos"];
 
 /** Values for CONTENT_COLUMNS, in that order. */
-export function toColumns({ method, url, params, headers, auth, body }: RequestContent): (string | null)[] {
-  return [method, url, JSON.stringify(params), JSON.stringify(headers), JSON.stringify(auth), body.type, bodyText(body)];
+export function toColumns({ method, url, params, headers, auth, body, grpc }: RequestContent): (string | null)[] {
+  return [grpc ? null : method, url, JSON.stringify(params), JSON.stringify(headers), JSON.stringify(auth), body.type, bodyText(body), grpc?.service ?? null, grpc?.method ?? null, grpc ? JSON.stringify(grpc.protos) : null];
 }
 
 function bodyText(body: RequestContent["body"]) {
@@ -50,12 +52,13 @@ function bodyText(body: RequestContent["body"]) {
 export function fromColumns(columns: RowDataPacket): RequestContent {
   // The driver has already parsed the JSON columns. body_content is plain text.
   return requestContent.parse({
-    method: columns.method,
+    method: columns.method ?? "GRPC",
     url: columns.url,
     params: columns.query_params,
     headers: columns.headers,
     auth: columns.auth_config,
     body: { type: columns.body_type, ...bodyFields(columns.body_type, columns.body_content) },
+    ...(columns.method === null && { grpc: { service: columns.grpc_service, method: columns.grpc_method, protos: columns.grpc_protos } }),
   });
 }
 

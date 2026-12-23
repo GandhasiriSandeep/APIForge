@@ -5,6 +5,7 @@ resources:
   - namespace.yaml
   - core-api.yaml
   - runner.yaml
+  - grpc-runner.yaml
   - web.yaml
   - ingress.yaml
 images:
@@ -14,6 +15,9 @@ images:
   - name: apiforge/runner
     newName: registry.example.com/apiforge/runner
     newTag: "0.1.0"
+  - name: apiforge/grpc-runner
+    newName: registry.example.com/apiforge/grpc-runner
+    newTag: "0.1.0"
   - name: apiforge/web
     newName: registry.example.com/apiforge/web
     newTag: "0.1.0"
@@ -21,6 +25,7 @@ configMapGenerator:
   - name: core-api
     literals:
       - RUNNER_URL=http://runner
+      - GRPC_RUNNER_URL=http://grpc-runner
       - APP_URL=https://apiforge.example.com
       - AUTH_MODE=sso
       - SSO_LOGIN_URL=https://sso.example.com/login

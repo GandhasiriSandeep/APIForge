@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router";
 import { ConfirmButton } from "../layout/ConfirmButton";
 import { api, type HistoryEntry } from "../lib/api";
 import { historyKey, useHistory } from "./use-history";
+import { describeStatus } from "../response/format";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const longDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -57,6 +58,7 @@ export function HistoryPanel({ token }: { token: string }) {
 }
 
 function Entry({ entry: { id, method, url, status } }: { entry: HistoryEntry }) {
+  const shown = status === null ? { text: "Failed", color: "5" } : describeStatus(method === "GRPC", status);
   return (
     <li>
       <NavLink to={`/history/${id}`} className="history-entry" title={url}>
@@ -64,8 +66,8 @@ function Entry({ entry: { id, method, url, status } }: { entry: HistoryEntry }) 
           {method}
         </span>{" "}
         <span className="history-url">{url}</span>{" "}
-        <span className="status" data-class={status === null ? "5" : String(status)[0]}>
-          {status ?? "Failed"}
+        <span className="status" data-class={shown.color}>
+          {shown.text}
         </span>
       </NavLink>
     </li>

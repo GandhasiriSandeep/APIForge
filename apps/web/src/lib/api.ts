@@ -17,6 +17,9 @@ type Auth =
   | { type: "apikey"; key: string; value: string; in: "header" | "query" };
 /** `data` is base64. History has only the name and type. */
 export type Upload = { name: string; type: string; data?: string };
+export type GrpcTarget = { service: string; method: string; /** When empty, the server describes its own methods. */ protos: { name: string; content: string }[] };
+export type GrpcService = { name: string; methods: { name: string; clientStreaming: boolean; serverStreaming: boolean; /** A message to fill in. */ example: string }[] };
+export type DescribeRequest = Pick<RunRequest, "url" | "headers" | "auth" | "environments"> & Pick<GrpcTarget, "protos">;
 export type RunRequest = {
   method: string;
   url: string;
@@ -30,9 +33,15 @@ export type RunRequest = {
     | { type: "urlencoded"; fields: Pair[] }
     | { type: "form-data"; fields: (Pair | { key: string; file: Upload })[] }
     | { type: "binary"; file: Upload };
+  /** Only when `method` is GRPC. Then `url` is host:port, and `headers` are the metadata. */
+  grpc?: GrpcTarget;
 };
 export type RunResponse = {
   outcome: "response";
+  /** Missing for HTTP. */
+  protocol?: "grpc";
+  /** What a gRPC server said about an error. */
+  message?: string;
   status: number;
   statusText: string;
   headers: Pair[];
@@ -99,6 +108,7 @@ export type RequestContent = {
     | { type: "urlencoded"; fields: Row[] }
     | { type: "form-data"; fields: (Row & { isFile: boolean })[] }
     | { type: "binary"; fileName: string };
+  grpc?: GrpcTarget;
 };
 export type Permission = {
   id: number;
@@ -166,7 +176,7 @@ export type HistoryEntry = {
 export type HistoryDetails = HistoryEntry & {
   /** As it was typed, with its {{variables}}. */
   request: Omit<RunRequest, "environments" | "method"> & { method: Method };
-  leftOut: ("credentials" | "body" | "files")[];
+  leftOut: ("credentials" | "body" | "files" | "protos")[];
   environments: { scope: Environment["scope"]; name: string }[];
   /** `value` is null for a secret. */
   variables: { key: string; value: string | null }[];
@@ -206,6 +216,8 @@ export const api = {
   devToken: (email: string) => call<{ token: string }>("/dev/token", { body: { email } }),
   me: (token: string) => call<User>("/me", { token }),
   run: (token: string, body: RunRequest, signal: AbortSignal) => call<RunResult>("/runs", { token, body, signal }),
+  describeGrpc: (token: string, body: DescribeRequest) =>
+    call<{ outcome: "described"; services: GrpcService[] } | { outcome: "error"; message: string }>("/grpc/describe", { token, body }),
 
   history: (token: string, before: number | null) =>
     call<{ entries: HistoryEntry[]; nextBefore: number | null }>(`/history${before === null ? "" : `?before=${before}`}`, { token }),

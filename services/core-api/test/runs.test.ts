@@ -38,7 +38,7 @@ async function appWithRunner(handler: RequestListener) {
   return app(`http://127.0.0.1:${(runner.address() as AddressInfo).port}`);
 }
 const app = (runnerUrl: string) =>
-  createApp({ pool, logger: pino({ level: "silent" }), verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl, secrets });
+  createApp({ pool, logger: pino({ level: "silent" }), verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl, grpcRunnerUrl: "http://127.0.0.1:1", secrets });
 const body = { method: "GET", url: "https://x.test/", headers: [], auth: { type: "bearer", token: "t" }, body: { type: "none" } };
 
 test("sends the composed request to the runner and returns its answer", async () => {

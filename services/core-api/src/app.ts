@@ -21,6 +21,7 @@ import { historyRoutes } from "./history/routes.js";
 import { createChannels } from "./notifications/channels.js";
 import { createMessenger, type Messenger } from "./notifications/messenger.js";
 import { channelRoutes } from "./notifications/routes.js";
+import { describeHandler } from "./runs/describe.js";
 import { runHandler } from "./runs/runs.js";
 import { teamRoutes } from "./teams/routes.js";
 import { createTeams } from "./teams/teams.js";
@@ -35,12 +36,13 @@ export type AppDeps = {
   /** Only given in dev mode. Without it the dev sign-in endpoint does not exist. */
   issueDevToken?: IssueDevToken;
   runnerUrl: string;
+  grpcRunnerUrl: string;
   secrets: SecretBox;
   /** Without it, Slack works and email does not. */
   messenger?: Messenger;
 };
 
-export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl, secrets, messenger = createMessenger({}) }: AppDeps) {
+export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl, grpcRunnerUrl, secrets, messenger = createMessenger({}) }: AppDeps) {
   const app = express();
   app.use(helmet());
   app.use(
@@ -95,7 +97,8 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   api.use("/environments", environmentRoutes(environments));
   const history = createHistory(pool);
   api.use("/history", historyRoutes(history));
-  api.post("/runs", runHandler({ pool, environments, history, runnerUrl }));
+  api.post("/runs", runHandler({ pool, environments, history, runnerUrl, grpcRunnerUrl }));
+  api.post("/grpc/describe", describeHandler({ pool, environments, grpcRunnerUrl }));
   app.use("/api/v1", requireUser(pool, verify), api);
 
   app.use(notFound);

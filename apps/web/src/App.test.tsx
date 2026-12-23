@@ -797,3 +797,94 @@ test("only platform administrators have a section for all activity", async () =>
   await userEvent.click(screen.getByRole("link", { name: "Activity" }));
   expect(await screen.findByText("Nothing yet.")).toBeTruthy();
 });
+
+const users = {
+  outcome: "described",
+  services: [{
+    name: "acme.Users",
+    methods: [
+      { name: "Get", clientStreaming: false, serverStreaming: false, example: '{\n  "id": ""\n}' },
+      { name: "Watch", clientStreaming: false, serverStreaming: true, example: "{}" },
+    ],
+  }],
+};
+const grpcAnswer = { ...answer, protocol: "grpc", status: 5, statusText: "NOT_FOUND", message: "no such user", body: { encoding: "utf8", data: "" } };
+async function openGrpc(routes: Record<string, Reply>) {
+  await openEditor(routes);
+  await userEvent.selectOptions(screen.getByLabelText("Method"), "GRPC");
+  await userEvent.clear(screen.getByLabelText("Request URL"));
+  await userEvent.type(screen.getByLabelText("Request URL"), "api.x.test:443");
+}
+const sentTo = (path: string) => calls.filter((c) => c.path === path).map((c) => (c as { body?: any }).body);
+
+test("a gRPC method is chosen from what the server lists, and called", async () => {
+  await openGrpc({ "/api/v1/grpc/describe": { body: users }, "/api/v1/runs": { body: grpcAnswer } });
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("Choose a method to call first.")).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Load methods from server" }));
+  await userEvent.selectOptions(await screen.findByLabelText("gRPC method"), "acme.Users/Get");
+  const message = screen.getByLabelText<HTMLTextAreaElement>("Message");
+  expect(message.value).toBe('{\n  "id": ""\n}');
+
+  // What was typed stays, only an untouched example is replaced.
+  await userEvent.selectOptions(screen.getByLabelText("gRPC method"), "acme.Users/Watch");
+  expect(message.value).toBe("{}");
+  expect(screen.getByText(/answers with a stream/)).toBeTruthy();
+  await userEvent.clear(message);
+  await userEvent.click(message);
+  await userEvent.paste('{"id":"7"}');
+  await userEvent.selectOptions(screen.getByLabelText("gRPC method"), "acme.Users/Get");
+  expect(message.value).toBe('{"id":"7"}');
+
+  await userEvent.click(screen.getByRole("button", { name: "Metadata" }));
+  await userEvent.type(screen.getByLabelText("Metadata 1 key"), "x-a");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(await screen.findByText("5 NOT_FOUND")).toBeTruthy();
+  expect(screen.getByText("no such user")).toBeTruthy();
+  expect(sentTo("/api/v1/runs")).toEqual([{
+    method: "GRPC", url: "api.x.test:443", headers: [{ key: "x-a", value: "" }], auth: { type: "none" },
+    body: { type: "json", content: '{"id":"7"}' }, grpc: { service: "acme.Users", method: "Get", protos: [] },
+    environments: { personalId: null, teamId: null },
+  }]);
+});
+
+test("methods can come from .proto files, which stay with the request", async () => {
+  await openGrpc({ "/api/v1/grpc/describe": { body: users }, "/api/v1/runs": { body: grpcAnswer } });
+  await userEvent.upload(screen.getByLabelText("Choose .proto files"), [new File(["one"], "users.proto"), new File(["two"], "types.proto")]);
+  await userEvent.selectOptions(await screen.findByLabelText("gRPC method"), "acme.Users/Get");
+  const protos = [{ name: "users.proto", content: "one" }, { name: "types.proto", content: "two" }];
+  expect(sentTo("/api/v1/grpc/describe").at(-1)).toMatchObject({ url: "api.x.test:443", protos });
+
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("5 NOT_FOUND");
+  expect(sentTo("/api/v1/runs")[0].grpc.protos).toEqual(protos);
+
+  await userEvent.click(screen.getByRole("button", { name: "Remove users.proto" }));
+  await userEvent.click(screen.getByRole("button", { name: "Remove types.proto" }));
+  expect(screen.getByRole("button", { name: "Load methods from server" })).toBeTruthy();
+});
+
+test("says why methods could not be listed", async () => {
+  await openGrpc({ "/api/v1/grpc/describe": { body: { outcome: "error", code: "no_reflection", message: "Choose its .proto files instead." } } });
+  await userEvent.click(screen.getByRole("button", { name: "Load methods from server" }));
+  expect(await screen.findByText("Choose its .proto files instead.")).toBeTruthy();
+});
+
+test("history shows a gRPC call and opens it again", async () => {
+  sessionStorage.setItem("apiforge.token", "t");
+  const entry = { id: 4, method: "GRPC", url: "h:443/acme.Users/Get", status: 0, timeMs: 5, executedAt: "2026-12-23T10:00:00Z" };
+  const request = { method: "GRPC", url: "h:443", headers: [], auth: { type: "none" }, body: { type: "json", content: '{"id":"7"}' }, grpc: { service: "acme.Users", method: "Get", protos: [] } };
+  serve({
+    ...signedIn,
+    "/api/v1/history": { body: { entries: [entry], nextBefore: null } },
+    "/api/v1/history/4": { body: { ...entry, request, leftOut: ["protos"], environments: [], variables: [], result: { ...grpcAnswer, status: 0, statusText: "OK", message: undefined } } },
+  });
+  window.history.replaceState(null, "", "/history/4");
+  render(<App />);
+  expect((await screen.findByTitle("h:443/acme.Users/Get")).textContent).toContain("OK");
+  expect(await screen.findByText(/\.proto files were too long to keep/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Open in a new tab" }));
+  expect(screen.getByLabelText<HTMLSelectElement>("gRPC method").value).toBe("acme.Users/Get");
+  expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe('{"id":"7"}');
+});

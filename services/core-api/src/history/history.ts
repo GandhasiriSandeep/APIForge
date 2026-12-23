@@ -13,7 +13,7 @@ const SUMMARY = "id, method, url, response_status AS status, response_time_ms AS
 /** A run as it happened. `mask` hides the secret variables that it used. */
 export type FinishedRun = {
   input: RunRequest;
-  /** The final URL, with every variable filled in. */
+  /** The final URL, with every variable filled in. For gRPC it ends with the service and method. */
   url: string;
   environments: ActiveEnvironment[];
   variables: { key: string; value: string; isSecret: boolean }[];
@@ -35,15 +35,20 @@ export function createHistory(pool: Pool) {
         kept.body = { type: "none" };
         leftOut.push("body");
       }
+      if (kept.grpc && JSON.stringify(kept.grpc.protos).length > MAX_BODY_LENGTH) {
+        kept.grpc = { ...kept.grpc, protos: [] };
+        leftOut.push("protos");
+      }
       const used = variables
         .map(({ key, value, isSecret }) => ({ key, value: isSecret ? null : clean(value) }))
         .sort((a, b) => a.key.localeCompare(b.key));
 
       await pool.execute(
-        `INSERT INTO request_history (user_id, method, url, request, left_out, environments, resolved_variables, result, response_status, response_time_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO request_history (user_id, protocol, method, url, request, left_out, environments, resolved_variables, result, response_status, response_time_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           user.id,
+          input.grpc ? "grpc" : "http",
           input.method,
           clean(url),
           JSON.stringify(kept),

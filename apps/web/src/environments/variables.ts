@@ -1,6 +1,6 @@
 import type { ActiveEnvironments, Environment } from "../lib/api";
 import type { Param } from "../requests/query";
-import type { RequestDraft } from "../requests/tabs";
+import { sentBody, type RequestDraft } from "../requests/tabs";
 
 export type ActiveVariable = { value: string | null; environment: Environment };
 
@@ -21,7 +21,9 @@ export function activeVariables(environments: Environment[], active: ActiveEnvir
 }
 
 /** Names of the variables in the parts of a draft that will be sent, in order of appearance. */
-export function usedVariables({ url, headers, auth, body }: RequestDraft): string[] {
+export function usedVariables(draft: RequestDraft): string[] {
+  const { url, headers, auth } = draft;
+  const body = sentBody(draft);
   const rows = (list: Param[]) => list.filter((r) => r.enabled).flatMap((r) => [r.key, r.value]);
   const authText = {
     none: [],

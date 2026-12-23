@@ -22,7 +22,7 @@ const logger = pino({ level: config.logLevel });
 const pool = mysql.createPool(config.databaseUrl);
 const secrets = createSecretBox(config.encryptionKey);
 const messenger = createMessenger(config);
-const app = createApp({ pool, logger, runnerUrl: config.runnerUrl, secrets, messenger, ...(await authDeps(config.auth)) });
+const app = createApp({ pool, logger, runnerUrl: config.runnerUrl, grpcRunnerUrl: config.grpcRunnerUrl, secrets, messenger, ...(await authDeps(config.auth)) });
 
 const server = app.listen(config.port, (err) => {
   if (err) throw err;

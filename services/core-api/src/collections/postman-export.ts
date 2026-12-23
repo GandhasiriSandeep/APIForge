@@ -1,7 +1,10 @@
 import type { RequestContent } from "./content.js";
 import type { ImportedCollection, ImportedFolder } from "./imported.js";
 
-/** Writes a collection as Postman's format v2.1, which `parsePostman` reads back. */
+/**
+ * Writes a collection as Postman's format v2.1, which `parsePostman` reads back.
+ * The format has no gRPC requests, so those are left out.
+ */
 export function toPostman({ name, description, ...root }: Pick<ImportedCollection, "name" | "description" | "folders" | "requests">) {
   return {
     info: {
@@ -16,7 +19,7 @@ export function toPostman({ name, description, ...root }: Pick<ImportedCollectio
 function items({ folders, requests }: Omit<ImportedFolder, "name">): object[] {
   return [
     ...folders.map((f) => ({ name: f.name, item: items(f) })),
-    ...requests.map(({ name, content }) => ({
+    ...requests.filter(({ content }) => !content.grpc).map(({ name, content }) => ({
       name,
       request: { method: content.method, header: content.headers.map(entry), auth: auth(content.auth), ...body(content.body), url: url(content) },
       response: [],

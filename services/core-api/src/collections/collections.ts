@@ -119,7 +119,7 @@ export function createCollections(pool: Pool, environments: Environments) {
       `INSERT INTO api_versions (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
       [requestId, number, input.comment, input.isBreakingChange, user.id, ...toColumns(input.content)],
     );
-    await db.execute("UPDATE api_definitions SET current_version_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [version.insertId, requestId]);
+    await db.execute("UPDATE api_definitions SET current_version_id = ?, protocol = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [version.insertId, input.content.grpc ? "grpc" : "http", requestId]);
     return version.insertId;
   }
 
@@ -179,7 +179,7 @@ export function createCollections(pool: Pool, environments: Environments) {
     const requestsOf = Map.groupBy(requests, (r) => r.collection_id as number);
     return (id: number) => ({
       folders: (foldersOf.get(id) ?? []).map((f) => ({ id: f.id, parentId: f.parent_id, name: f.name })),
-      requests: (requestsOf.get(id) ?? []).map((r) => ({ id: r.id, folderId: r.folder_id, name: r.name, method: r.method, version: r.version_number })),
+      requests: (requestsOf.get(id) ?? []).map((r) => ({ id: r.id, folderId: r.folder_id, name: r.name, method: r.method ?? "GRPC", version: r.version_number })),
     });
   }
 

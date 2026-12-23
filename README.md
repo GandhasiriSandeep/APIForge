@@ -7,16 +7,18 @@ An internal API client and collaboration platform: run, save, version and share 
 | `apps/web` | React 18 web app |
 | `services/core-api` | Express API, plus the MySQL schema in `migrations/` |
 | `services/runner` | Sends the requests people compose. Internal, has no database access |
+| `services/grpc-runner` | The same for gRPC, written in Go |
 | `deploy/k8s` | Kubernetes manifests (Kustomize) |
 
 ## Run it locally
 
-You need Node 22, pnpm (`corepack enable`) and Docker.
+You need Node 22, pnpm (`corepack enable`), Go 1.27 and Docker.
 
 ```sh
 pnpm install
 cp services/core-api/.env.example services/core-api/.env
 cp services/runner/.env.example services/runner/.env
+cp services/grpc-runner/.env.example services/grpc-runner/.env
 docker compose up -d --wait
 pnpm migrate
 pnpm dev
@@ -44,6 +46,14 @@ The web app posts a request to `POST /api/v1/runs`. The Core API adds auth and b
 The runner refuses private, loopback and cloud metadata addresses, also when a DNS name or a redirect leads there. To let people call APIs on your own network, list the ranges in `OPEN_PRIVATE_CIDRS`, and open them in the NetworkPolicy in `deploy/k8s/runner.yaml` too. A request may take 30 seconds (`TIMEOUT_MS`) and return 5 MB (`MAX_RESPONSE_BYTES`); a longer response is cut off.
 
 Files in form-data, or a file as the whole body, can have up to 10 MB together. They go straight from the browser to the target and are not stored: saved requests and history keep only their names, so people choose the file again before they send.
+
+### gRPC
+
+Choose `gRPC` as the method, enter `host:port` and load the methods. They come from the server when it has [reflection](https://grpc.io/docs/guides/reflection/) switched on, and otherwise from `.proto` files you choose, which are saved with the request (up to 1 MB). Port 443 uses TLS and other ports do not; write `grpcs://` or `grpc://` in front to decide yourself.
+
+All four kinds of method work. For one that takes a stream, write the messages as a JSON list; they are sent one after the other. The messages of an answer are shown together when it ends, or when the time or size limit is reached.
+
+The gRPC runner has the same settings and blocks the same addresses as the HTTP runner. Its NetworkPolicy is in `deploy/k8s/grpc-runner.yaml`.
 
 ## Teams
 
@@ -93,7 +103,7 @@ Requests are stored as typed, so a token typed under Auth is visible to everyone
 - **Postman**, exported as v2.0 or v2.1: folders, requests, auth and variables. Scripts, OAuth and other unsupported auth are left out, and files have to be chosen again.
 - **OpenAPI 3.0 and 3.1, and Swagger 2.0**, as JSON or YAML: each operation becomes a request in a folder for its first tag, with example values from the file. The address of the API becomes the variable `baseUrl`, and auth uses empty variables to fill in. References to other files are not followed.
 
-"Export" on the page of a collection downloads it as a Postman v2.1 file with the newest version of every request. Everyone who can open the collection can do this. Environments and files are not in it, but credentials typed into a request are.
+"Export" on the page of a collection downloads it as a Postman v2.1 file with the newest version of every request. Everyone who can open the collection can do this. Environments, files and gRPC requests are not in it, but credentials typed into a request are.
 
 To open a cURL command as a request, paste it into the URL field.
 

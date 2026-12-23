@@ -7,13 +7,17 @@ import type { ActiveEnvironments, Environment } from "../lib/api";
 import { ResponseView } from "../response/ResponseView";
 import { AuthPane } from "./AuthPane";
 import { BodyPane } from "./BodyPane";
+import { GrpcPane } from "./GrpcPane";
 import { isCurl, parseCurl } from "./curl";
 import { ParamTable } from "./ParamTable";
-import { toRunRequest } from "./run-request";
+import { toDescribeRequest, toRunRequest } from "./run-request";
 import { METHODS, savedAs, type Method, type RequestDraft, type TabsAction, type TabsState } from "./tabs";
+import { useGrpcMethods } from "./use-grpc-methods";
 import { useRuns } from "./use-runs";
 
-const PANES = ["Params", "Auth", "Headers", "Body"] as const;
+const HTTP_PANES = ["Params", "Auth", "Headers", "Body"] as const;
+const GRPC_PANES = ["Message", "Auth", "Metadata"] as const;
+type Pane = (typeof HTTP_PANES | typeof GRPC_PANES)[number];
 
 type Props = {
   token: string;
@@ -28,12 +32,16 @@ type Props = {
 
 export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatch, hidden, environments, active, onShowVersions }: Props) {
   const [savingId, setSavingId] = useState<number | null>(null);
-  const [pane, setPane] = useState<(typeof PANES)[number]>("Params");
+  const [pane, setPane] = useState<Pane>("Params");
   const [pasted, setPasted] = useState<{ tabId: number; error?: string; warnings?: string[] } | null>(null);
   const request = tabs.find((t) => t.id === activeId)!;
   const edit = (patch: Partial<RequestDraft>) => dispatch({ type: "edit", patch });
   const { runs, send, clear } = useRuns(token);
   const run = runs[activeId];
+  const methods = useGrpcMethods(token);
+  const isGrpc = request.method === "GRPC";
+  const panes: readonly Pane[] = isGrpc ? GRPC_PANES : HTTP_PANES;
+  const shown = panes.includes(pane) ? pane : panes[0]!;
 
   function openCurl(command: string) {
     try {
@@ -46,7 +54,7 @@ export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatc
   }
 
   const isChanged = request.saved !== null && baselineOf(request) !== request.saved.baseline;
-  const counts = { Params: request.params.length, Headers: request.headers.length, Auth: 0, Body: 0 };
+  const counts = { Params: request.params.length, Headers: request.headers.length, Metadata: request.headers.length, Auth: 0, Body: 0, Message: 0 };
 
   return (
     <main className="editor" hidden={hidden}>
@@ -87,10 +95,11 @@ export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatc
           {METHODS.map((m) => (
             <option key={m}>{m}</option>
           ))}
+          <option value="GRPC">gRPC</option>
         </select>
         <input
           aria-label="Request URL"
-          placeholder="Enter a URL or paste a cURL command"
+          placeholder={isGrpc ? "Enter host:port, such as api.example.com:443" : "Enter a URL or paste a cURL command"}
           spellCheck={false}
           value={request.url}
           onChange={(e) => edit({ url: e.target.value })}
@@ -154,17 +163,27 @@ export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatc
 
       <section className="request-details" aria-label="Request">
         <div className="panes">
-          {PANES.map((name) => (
-            <button key={name} aria-pressed={pane === name} onClick={() => setPane(name)}>
+          {panes.map((name) => (
+            <button key={name} aria-pressed={shown === name} onClick={() => setPane(name)}>
               {name}
               {counts[name] > 0 && <span className="count">{counts[name]}</span>}
             </button>
           ))}
         </div>
-        {pane === "Params" && <ParamTable key={activeId} noun="Parameter" rows={request.params} onChange={(params) => edit({ params })} />}
-        {pane === "Headers" && <ParamTable key={activeId} noun="Header" rows={request.headers} onChange={(headers) => edit({ headers })} />}
-        {pane === "Auth" && <AuthPane auth={request.auth} onChange={(auth) => edit({ auth })} />}
-        {pane === "Body" && <BodyPane key={activeId} body={request.body} onChange={(body) => edit({ body })} />}
+        {shown === "Params" && <ParamTable key={activeId} noun="Parameter" rows={request.params} onChange={(params) => edit({ params })} />}
+        {(shown === "Headers" || shown === "Metadata") && <ParamTable key={activeId} noun={isGrpc ? "Metadata" : "Header"} rows={request.headers} onChange={(headers) => edit({ headers })} />}
+        {shown === "Auth" && <AuthPane auth={request.auth} isGrpc={isGrpc} onChange={(auth) => edit({ auth })} />}
+        {shown === "Body" && <BodyPane key={activeId} body={request.body} onChange={(body) => edit({ body })} />}
+        {shown === "Message" && (
+          <GrpcPane
+            key={activeId}
+            grpc={request.grpc}
+            message={request.body.content}
+            loaded={methods.byTab[activeId]}
+            onChange={(grpc, content) => edit({ grpc, body: { ...request.body, content } })}
+            onLoad={(protos) => void methods.load(activeId, toDescribeRequest(request, protos, active))}
+          />
+        )}
       </section>
 
       <ResponseView key={activeId} run={run} />

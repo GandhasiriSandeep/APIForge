@@ -9,13 +9,13 @@ type Line = { real: string; text: string };
 
 /** The two versions as one list of lines, each marked as kept, added or removed. */
 export function compare(before: RequestContent, after: RequestContent): ComparedLine[] {
-  const parts = diffArrays(describe(before), describe(after), { comparator: (a, b) => a.real === b.real });
+  const parts = diffArrays(describe(before), describe(after, before), { comparator: (a, b) => a.real === b.real });
   return parts.flatMap((part) =>
     part.value.map(({ text }) => ({ change: part.added ? "added" : part.removed ? "removed" : "same", text }) as const),
   );
 }
 
-function describe({ method, url, params, headers, auth, body }: RequestContent): Line[] {
+function describe({ method, url, params, headers, auth, body, grpc }: RequestContent, previous?: RequestContent): Line[] {
   const line = (text: string): Line => ({ real: text, text });
   const row = (noun: string, r: { key: string; value: string; enabled: boolean }) => line(`${noun} ${r.key}: ${r.value}${r.enabled ? "" : " (off)"}`);
   const credential = (label: string, value: string): Line => {
@@ -25,9 +25,10 @@ function describe({ method, url, params, headers, auth, body }: RequestContent):
 
   const lines = [
     line(`${method} ${url}`),
+    ...(grpc ? [line(`Method: ${grpc.service}/${grpc.method}`)] : []),
     // The ones that are on are already in the URL.
     ...params.filter((p) => !p.enabled).map((p) => row("Parameter", p)),
-    ...headers.map((h) => row("Header", h)),
+    ...headers.map((h) => row(grpc ? "Metadata" : "Header", h)),
   ];
   switch (auth.type) {
     case "bearer":
@@ -40,9 +41,14 @@ function describe({ method, url, params, headers, auth, body }: RequestContent):
       lines.push(line(`API key in ${auth.in}: ${auth.key}`), credential("API key value", auth.value));
       break;
   }
+  for (const { name, content } of grpc?.protos ?? []) {
+    const old = previous?.grpc?.protos.find((p) => p.name === name);
+    const isChanged = old !== undefined && old.content !== content;
+    lines.push({ real: `${name}\n${content}`, text: `Proto file ${name}${isChanged ? " (contents changed)" : ""}` });
+  }
   switch (body.type) {
     case "json":
-      lines.push(line("Body: JSON"), ...(formatJson(body.content) ?? body.content).split("\n").map(line));
+      lines.push(line(grpc ? "Message" : "Body: JSON"), ...(formatJson(body.content) ?? body.content).split("\n").map(line));
       break;
     case "raw":
       lines.push(line("Body: text"), ...body.content.split("\n").map(line));

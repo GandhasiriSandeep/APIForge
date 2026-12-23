@@ -3,7 +3,7 @@ import { api, type Collection } from "../lib/api";
 
 type Props = {
   token: string;
-  collection: Pick<Collection, "id" | "name">;
+  collection: Pick<Collection, "id" | "name" | "requests">;
   /** The server leaves typed credentials out for people who only see the collection in the marketplace. */
   fromMarketplace?: boolean;
 };
@@ -18,6 +18,7 @@ export function ExportSection({ token, collection, fromMarketplace = false }: Pr
       <p className="muted">
         Downloads the newest version of every request as a Postman v2.1 file. Environments are not in it.
         {!fromMarketplace && " Credentials typed into a request are, so check before you pass it on."}
+        {collection.requests.some((r) => r.method === "GRPC") && " Its gRPC requests are left out, because the format has no place for them."}
       </p>
       <button className="button" disabled={download.isPending} onClick={() => download.mutate()}>
         Download Postman file

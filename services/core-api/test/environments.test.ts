@@ -54,6 +54,7 @@ beforeAll(async () => {
     verify: dev.verify,
     publicConfig: { authMode: "dev" },
     runnerUrl: `http://127.0.0.1:${(runner.address() as AddressInfo).port}`,
+    grpcRunnerUrl: "http://127.0.0.1:1",
     secrets: createSecretBox(randomBytes(32).toString("base64")),
   });
   [asha, ben, viewer, admin] = [await signIn("asha"), await signIn("ben"), await signIn("viewer"), await signIn("admin")];

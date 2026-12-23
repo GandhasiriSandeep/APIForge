@@ -1,14 +1,20 @@
-import type { ActiveEnvironments, HistoryDetails, RunRequest, Upload } from "../lib/api";
+import type { ActiveEnvironments, DescribeRequest, HistoryDetails, RunRequest, Upload } from "../lib/api";
 import { readParams, type Param } from "./query";
-import { blankDraft, type AuthDraft, type BodyDraft, type RequestDraft } from "./tabs";
+import { blankDraft, sentBody, type AuthDraft, type BodyDraft, type RequestDraft } from "./tabs";
 
 /** What to send for a draft. Params are already part of the URL. Fails when a file is missing or cannot be read. */
-export async function toRunRequest({ method, url, headers, auth, body }: RequestDraft, environments: ActiveEnvironments): Promise<RunRequest> {
-  return { method, url, headers: activeRows(headers), auth: toAuth(auth), body: await toBody(body), environments };
+export async function toRunRequest(draft: RequestDraft, environments: ActiveEnvironments): Promise<RunRequest> {
+  const { method, url, headers, auth, grpc } = draft;
+  if (method === "GRPC" && !grpc.method) throw new Error("Choose a method to call first.");
+  return { method, url, headers: activeRows(headers), auth: toAuth(auth), body: await toBody(sentBody(draft)), ...(method === "GRPC" && { grpc }), environments };
+}
+
+export function toDescribeRequest({ url, headers, auth }: RequestDraft, protos: DescribeRequest["protos"], environments: ActiveEnvironments): DescribeRequest {
+  return { url, headers: activeRows(headers), auth: toAuth(auth), protos, environments };
 }
 
 /** The reverse: a draft that sends a past request again. */
-export function fromRunRequest({ method, url, headers, auth, body }: HistoryDetails["request"]): RequestDraft {
+export function fromRunRequest({ method, url, headers, auth, body, grpc }: HistoryDetails["request"]): RequestDraft {
   const blank = blankDraft();
   const rows = (pairs: { key: string; value: string }[]) => pairs.map((p) => ({ ...p, enabled: true }));
   return {
@@ -18,6 +24,7 @@ export function fromRunRequest({ method, url, headers, auth, body }: HistoryDeta
     headers: rows(headers),
     auth: { ...blank.auth, ...auth },
     body: { ...blank.body, ...bodyDraft() },
+    grpc: grpc ?? blank.grpc,
   };
 
   function bodyDraft(): Partial<BodyDraft> {

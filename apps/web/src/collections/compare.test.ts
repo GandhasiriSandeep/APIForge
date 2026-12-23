@@ -44,3 +44,13 @@ test("shows form-data and files by name", () => {
     { change: "added", text: "Body: file b.png" },
   ]);
 });
+
+test("shows what changed in a gRPC request", () => {
+  const grpc = (method: string, content: string) => ({
+    ...base, method: "GRPC" as const, url: "h:443", headers: [row("x-a", "1")],
+    grpc: { service: "a.S", method, protos: [{ name: "a.proto", content }] },
+  });
+  expect(text(grpc("Get", "v1"), grpc("Put", "v2"))).toEqual([
+    "  GRPC h:443", "- Method: a.S/Get", "+ Method: a.S/Put", "  Metadata x-a: 1", "- Proto file a.proto", "+ Proto file a.proto (contents changed)",
+  ]);
+});

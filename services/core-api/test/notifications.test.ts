@@ -72,7 +72,7 @@ beforeAll(async () => {
     logger,
     verify: dev.verify,
     publicConfig: { authMode: "dev" },
-    runnerUrl: "http://127.0.0.1:1",
+    runnerUrl: "http://127.0.0.1:1", grpcRunnerUrl: "http://127.0.0.1:1",
     secrets,
   });
   [owner, admin, member, viewer, outsider] = [

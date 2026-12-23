@@ -1,8 +1,9 @@
-import type { SavedRequest } from "../lib/api";
+import type { GrpcTarget, SavedRequest } from "../lib/api";
 import { applyParams, readParams, type Param } from "./query";
 
 export const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as const;
-export type Method = (typeof METHODS)[number];
+/** GRPC marks a request that calls the gRPC method in its `grpc` part. */
+export type Method = (typeof METHODS)[number] | "GRPC";
 
 export type BodyType = "none" | "json" | "raw" | "urlencoded" | "form-data" | "binary";
 export type AuthType = "none" | "bearer" | "basic" | "apikey";
@@ -29,6 +30,8 @@ export type RequestDraft = {
   headers: Param[];
   auth: AuthDraft;
   body: BodyDraft;
+  /** Kept, but not sent, when `method` is not GRPC. */
+  grpc: GrpcTarget;
 };
 /** The saved request that a tab shows. `baseline` is its content when last opened or saved. */
 export type SavedAs = { requestId: number; collectionId: number; name: string; version: number; canEdit: boolean; baseline: string };
@@ -55,8 +58,12 @@ export function blankDraft(): RequestDraft {
     headers: [],
     auth: { type: "none", token: "", username: "", password: "", key: "", value: "", in: "header" },
     body: { type: "none", content: "", fields: [], form: [], fileName: "" },
+    grpc: { service: "", method: "", protos: [] },
   };
 }
+
+/** A gRPC message is always JSON, whatever type was chosen for HTTP. */
+export const sentBody = ({ method, body }: RequestDraft): BodyDraft => (method === "GRPC" ? { ...body, type: "json" } : body);
 
 export function savedAs({ id, collectionId, name, canEdit, version }: SavedRequest, baseline: string): SavedAs {
   return { requestId: id, collectionId, name, canEdit, version: version.number, baseline };

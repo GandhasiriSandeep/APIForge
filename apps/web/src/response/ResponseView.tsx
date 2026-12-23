@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { RunResponse } from "../lib/api";
 import type { Run } from "../requests/use-runs";
-import { formatBytes, formatJson } from "./format";
+import { describeStatus, formatBytes, formatJson } from "./format";
 
 // More text than this makes the page sluggish.
 const MAX_SHOWN = 500_000;
@@ -28,13 +28,14 @@ function Received({ response }: { response: RunResponse }) {
   const [pane, setPane] = useState<"body" | "headers">("body");
   const [raw, setRaw] = useState(false);
   const { status, statusText, headers, body, redirects } = response;
+  const isGrpc = response.protocol === "grpc";
   const pretty = useMemo(() => (body.encoding === "utf8" ? formatJson(body.data) : null), [body]);
 
   return (
     <>
       <div className="response-bar">
         <h2>Response</h2>
-        <span className="status" data-class={String(status)[0]}>
+        <span className="status" data-class={describeStatus(isGrpc, status).color}>
           {`${status} ${statusText}`.trim()}
         </span>
         <span>{response.timeMs} ms</span>
@@ -45,12 +46,14 @@ function Received({ response }: { response: RunResponse }) {
           </span>
         )}
       </div>
+      {response.message && <p className="response-message">{response.message}</p>}
       <div className="panes">
         <button aria-pressed={pane === "body"} onClick={() => setPane("body")}>
           Response body
         </button>
         <button aria-pressed={pane === "headers"} onClick={() => setPane("headers")}>
-          Response headers<span className="count">{headers.length}</span>
+          {isGrpc ? "Response metadata" : "Response headers"}
+          <span className="count">{headers.length}</span>
         </button>
         {pane === "body" && pretty !== null && (
           <>
@@ -70,7 +73,7 @@ function Received({ response }: { response: RunResponse }) {
 
 function Body({ response, text }: { response: RunResponse; text: string }) {
   if (response.body.encoding === "base64") return <p className="muted">This response is not text, so it can’t be shown here.</p>;
-  if (!text) return <p className="muted">The response has no body.</p>;
+  if (!text) return <p className="muted">{response.protocol === "grpc" ? "The response has no message." : "The response has no body."}</p>;
   return (
     <>
       {(response.truncated || text.length > MAX_SHOWN) && <p className="muted">This response is long. Only the start is shown.</p>}

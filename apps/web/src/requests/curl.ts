@@ -143,7 +143,7 @@ export function parseCurl(command: string): { draft: RequestDraft; warnings: str
   const isGet = flags.has("get");
   const sendsBody = (hasData && !isGet) || form.length > 0;
   const chosen = (method ?? (flags.has("head") ? "HEAD" : flags.has("upload-file") ? "PUT" : sendsBody ? "POST" : "GET")).toUpperCase();
-  if (!METHODS.includes(chosen as Method)) throw new Error(`The method ${chosen} is not supported.`);
+  if (!(METHODS as readonly string[]).includes(chosen)) throw new Error(`The method ${chosen} is not supported.`);
 
   const draft: RequestDraft = { ...blankDraft(), method: chosen as Method, url, headers, auth };
   if (auth.type === "none") Object.assign(draft, takeAuth(headers));

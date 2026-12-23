@@ -17,6 +17,7 @@ export type Config = {
   logLevel: string;
   databaseUrl: string;
   runnerUrl: string;
+  grpcRunnerUrl: string;
   encryptionKey: string;
   /** Where people open the web app, for links in messages. No slash at the end. */
   appUrl: string;
@@ -31,6 +32,7 @@ const common = z.object({
   LOG_LEVEL: z.string().default("info"),
   DATABASE_URL: z.string(),
   RUNNER_URL: z.url(),
+  GRPC_RUNNER_URL: z.url(),
   ENCRYPTION_KEY: z.string(),
   SLACK_URL: z.url().optional(),
   SMTP_URL: z.url().optional(),
@@ -72,6 +74,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.DATABASE_URL,
     runnerUrl: e.RUNNER_URL,
+    grpcRunnerUrl: e.GRPC_RUNNER_URL,
     encryptionKey: e.ENCRYPTION_KEY,
     appUrl: e.APP_URL.replace(/\/+$/, ""),
     slackUrl: e.SLACK_URL,
