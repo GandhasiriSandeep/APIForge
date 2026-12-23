@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
+import { importedFile, named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
 import { newComment, type Versions } from "./versions.js";
 
 const id = z.coerce.number().int();
@@ -12,6 +12,9 @@ export function collectionRoutes(collections: Collections, versions: Versions) {
   });
   router.post("/collections", async (req, res) => {
     res.status(201).json(await collections.create(res.locals.user, newCollection.parse(req.body)));
+  });
+  router.post("/collections/import", async (req, res) => {
+    res.status(201).json(await collections.importPostman(res.locals.user, importedFile.parse(req.body)));
   });
   router.patch("/collections/:id", async (req, res) => {
     await collections.rename(res.locals.user, id.parse(req.params.id), named.parse(req.body).name);

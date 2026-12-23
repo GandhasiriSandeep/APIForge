@@ -435,3 +435,44 @@ test("comments can be added and one's own deleted", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Delete comment" }));
   await vi.waitFor(() => expect(calls.some((c) => c.path.endsWith("/comments/1"))).toBe(true));
 });
+
+const payments = { id: 3, name: "Payments", role: "member" };
+const postmanFile = (content: string) => new File([content], "shop.json", { type: "application/json" });
+
+test("importing a Postman collection says what came over and what did not", async () => {
+  await openEditor({
+    "/api/v1/teams": { body: [payments] },
+    "/api/v1/collections/import": {
+      status: 201,
+      body: {
+        id: 9, name: "Shop", folderCount: 1, requestCount: 2, environmentName: "Shop",
+        warnings: [{ message: "Auth of type oauth2 is not supported yet, so these have no auth", requests: ["Ping"] }],
+      },
+    },
+  });
+  await userEvent.click(screen.getByText("Import from Postman"));
+  await userEvent.selectOptions(screen.getByLabelText("Who can use the import"), "Payments");
+  const lists = () => calls.filter((c) => c.path === "/api/v1/collections" || c.path === "/api/v1/environments").length;
+  const before = lists();
+  await userEvent.upload(screen.getByLabelText("Collection file"), postmanFile('{"info":{"name":"Shop"}}'));
+
+  const result = await screen.findByRole("status", { name: "Import result" });
+  expect(result.textContent).toContain("Imported 2 requests and 1 folder into Shop");
+  expect(result.textContent).toContain("environment Shop");
+  expect(result.textContent).toContain("oauth2");
+  expect(result.textContent).toContain("Ping");
+  expect(calls.find((c) => c.path.endsWith("/import"))!.body).toEqual({ teamId: 3, postman: { info: { name: "Shop" } } });
+  expect(lists()).toBe(before + 2);
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByRole("status", { name: "Import result" })).toBeNull();
+});
+
+test("a file that cannot be imported says why", async () => {
+  await openEditor({ "/api/v1/collections/import": { status: 400, body: { error: { code: "invalid_file", message: "This is not a Postman collection." } } } });
+  await userEvent.click(screen.getByText("Import from Postman"));
+  await userEvent.upload(screen.getByLabelText("Collection file"), postmanFile("not json"));
+  expect((await screen.findByRole("alert")).textContent).toContain("not a JSON file");
+  expect(calls.some((c) => c.path.endsWith("/import"))).toBe(false);
+  await userEvent.upload(screen.getByLabelText("Collection file"), postmanFile("{}"));
+  expect(await screen.findByText("This is not a Postman collection.")).toBeTruthy();
+});

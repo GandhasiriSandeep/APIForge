@@ -232,3 +232,39 @@ test("versions and comments are hidden from people outside the team", async () =
   ];
   for (const attempt of attempts) expect((await attempt).status).toBe(404);
 });
+
+const postman = {
+  info: { name: "Shop", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+  item: [
+    { name: "Admin", item: [{ name: "Refund", request: { method: "POST", url: "{{base}}/refunds" } }] },
+    { name: "Ping", request: { url: "{{base}}/ping", auth: { type: "oauth2" } } },
+  ],
+  variable: [{ key: "base", value: "https://x.test" }, { key: "token", value: "hunter2", type: "secret" }],
+};
+
+test("imports a Postman collection into a team, with an environment for its variables", async () => {
+  await pool.query("DELETE FROM environments");
+  const res = await asha.call("post", "/collections/import", { teamId, postman });
+  expect(res.status).toBe(201);
+  expect(res.body).toEqual({
+    id: expect.any(Number), name: "Shop", folderCount: 1, requestCount: 2, environmentName: "Shop",
+    warnings: [{ message: expect.stringContaining("oauth2"), requests: ["Ping"] }],
+  });
+  const tree = (await viewer.tree()).find((c) => c.id === res.body.id);
+  expect(tree).toMatchObject({ teamId, folders: [{ name: "Admin" }], requests: [{ name: "Ping", version: 1 }, { name: "Refund", folderId: tree.folders[0].id }] });
+  const refund = await asha.call("get", `/requests/${tree.requests[1].id}`);
+  expect(refund.body).toMatchObject({ content: { method: "POST", url: "{{base}}/refunds" }, version: { comment: "Imported from Postman" } });
+  const environments = (await viewer.call("get", "/environments")).body;
+  expect(environments).toMatchObject([{ name: "Shop", scope: "team", teamId, variables: [{ key: "base", value: "https://x.test" }, { key: "token", value: null }] }]);
+});
+
+test("an import follows the same rules as creating a collection, and leaves nothing behind when refused", async () => {
+  expect((await viewer.call("post", "/collections/import", { teamId, postman })).status).toBe(403);
+  expect((await outsider.call("post", "/collections/import", { teamId, postman })).status).toBe(404);
+  const wrong = await asha.call("post", "/collections/import", { teamId: null, postman: { openapi: "3.0.0" } });
+  expect(wrong.status).toBe(400);
+  expect(wrong.body.error.message).toContain("Postman collection");
+  expect((await asha.tree()).map((c) => c.id)).toEqual([shared]);
+  const mine = await outsider.call("post", "/collections/import", { teamId: null, postman: { ...postman, variable: [] } });
+  expect(mine.body).toMatchObject({ environmentName: null });
+});

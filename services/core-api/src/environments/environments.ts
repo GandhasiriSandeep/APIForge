@@ -134,6 +134,23 @@ export function createEnvironments(pool: Pool, secrets: SecretBox) {
       }
     },
 
+    /** Adds an environment with variables, as part of a larger change. The caller has checked that `user` may. */
+    async insertFilled(
+      db: PoolConnection,
+      user: User,
+      { name, teamId, variables }: { name: string; teamId: number | null; variables: { key: string; value: string; isSecret: boolean }[] },
+    ) {
+      const [result] = await db.execute<ResultSetHeader>("INSERT INTO environments (scope, team_id, user_id, name) VALUES (?, ?, ?, ?)", [
+        teamId === null ? "personal" : "team",
+        teamId,
+        teamId === null ? user.id : null,
+        name,
+      ]);
+      const id = result.insertId;
+      const rows = variables.map((v) => [id, v.key, toStored(v, undefined, id), v.isSecret]);
+      await db.query("INSERT INTO environment_variables (environment_id, var_key, var_value, is_secret) VALUES ?", [rows]);
+    },
+
     /** Replaces the name and all variables. The last save wins. */
     async save(user: User, id: number, content: z.infer<typeof environmentContent>): Promise<Environment> {
       await transaction(pool, async (connection) => {

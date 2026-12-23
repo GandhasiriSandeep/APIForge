@@ -60,6 +60,12 @@ button { background: none; border: 0; cursor: pointer; }
 .side-form label { font-weight: 600; }
 .side-form input, .side-form select { width: 100%; padding: 6px 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 
+.import { margin-bottom: 16px; }
+.import > summary { margin-bottom: 8px; font-weight: 600; cursor: pointer; }
+.import p { margin: 0; }
+.import-result { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
+.import-result ul { margin: 0; padding-left: 18px; max-height: 260px; overflow: auto; }
+
 .detail { grid-area: main; overflow: auto; padding: 16px; }
 .detail-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 .name-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

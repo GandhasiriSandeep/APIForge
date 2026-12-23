@@ -60,6 +60,8 @@ A collection belongs to one person or to a team, and the team roles above decide
 
 Requests are stored as typed, so a token typed under Auth is visible to everyone who can open the collection. Use a secret variable instead; the app says so when you save.
 
+"Import from Postman" reads a collection exported as v2.0 or v2.1, up to 10 MB. Folders, requests, auth and variables come over, and the variables go into a new environment with the same owner. Scripts, form-data and file bodies, OAuth and other unsupported auth do not, and the result lists the requests concerned.
+
 ## Environments
 
 Write `{{name}}` in a request to use a variable. A person can have one personal and one team environment active at a time, and the global environment always applies. If a variable is in more than one, personal wins over team, and team wins over global.

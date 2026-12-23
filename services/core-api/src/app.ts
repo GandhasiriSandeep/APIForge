@@ -66,9 +66,9 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
     res.json(res.locals.user);
   });
   api.use("/teams", teamRoutes(createTeams(pool)));
-  const collections = createCollections(pool);
-  api.use(collectionRoutes(collections, createVersions(pool, collections)));
   const environments = createEnvironments(pool, secrets);
+  const collections = createCollections(pool, environments);
+  api.use(collectionRoutes(collections, createVersions(pool, collections)));
   api.use("/environments", environmentRoutes(environments));
   api.post("/runs", runHandler({ pool, environments, runnerUrl }));
   app.use("/api/v1", requireUser(pool, verify), api);
