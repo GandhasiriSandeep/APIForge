@@ -244,7 +244,7 @@ const postman = {
 
 test("imports a Postman collection into a team, with an environment for its variables", async () => {
   await pool.query("DELETE FROM environments");
-  const res = await asha.call("post", "/collections/import", { teamId, postman });
+  const res = await asha.call("post", "/collections/import", { teamId, file: JSON.stringify(postman) });
   expect(res.status).toBe(201);
   expect(res.body).toEqual({
     id: expect.any(Number), name: "Shop", folderCount: 1, requestCount: 2, environmentName: "Shop",
@@ -259,12 +259,24 @@ test("imports a Postman collection into a team, with an environment for its vari
 });
 
 test("an import follows the same rules as creating a collection, and leaves nothing behind when refused", async () => {
-  expect((await viewer.call("post", "/collections/import", { teamId, postman })).status).toBe(403);
-  expect((await outsider.call("post", "/collections/import", { teamId, postman })).status).toBe(404);
-  const wrong = await asha.call("post", "/collections/import", { teamId: null, postman: { openapi: "3.0.0" } });
+  expect((await viewer.call("post", "/collections/import", { teamId, file: JSON.stringify(postman) })).status).toBe(403);
+  expect((await outsider.call("post", "/collections/import", { teamId, file: JSON.stringify(postman) })).status).toBe(404);
+  const wrong = await asha.call("post", "/collections/import", { teamId: null, file: JSON.stringify({ hello: 1 }) });
   expect(wrong.status).toBe(400);
   expect(wrong.body.error.message).toContain("Postman collection");
   expect((await asha.tree()).map((c) => c.id)).toEqual([shared]);
-  const mine = await outsider.call("post", "/collections/import", { teamId: null, postman: { ...postman, variable: [] } });
+  const mine = await outsider.call("post", "/collections/import", { teamId: null, file: JSON.stringify({ ...postman, variable: [] }) });
   expect(mine.body).toMatchObject({ environmentName: null });
+});
+
+test("imports an OpenAPI file, up to 10 MB", async () => {
+  await pool.query("DELETE FROM environments");
+  const openapi = { openapi: "3.0.0", info: { title: "Pets" }, servers: [{ url: "https://x.test" }], paths: { "/pets": { get: { tags: ["Pets"] } } } };
+  // Quotes double in size on their way here, which must not count against the limit.
+  const file = JSON.stringify({ ...openapi, "x-notes": '"'.repeat(4_900_000) });
+  const res = await asha.call("post", "/collections/import", { teamId: null, file });
+  expect(res.body).toMatchObject({ name: "Pets", folderCount: 1, requestCount: 1, environmentName: "Pets" });
+  const tree = (await asha.tree()).find((c) => c.id === res.body.id);
+  expect((await asha.call("get", `/requests/${tree.requests[0].id}`)).body.version.comment).toBe("Imported from OpenAPI");
+  expect((await asha.call("post", "/collections/import", { teamId: null, file: " ".repeat(10_000_001) })).status).toBe(400);
 });

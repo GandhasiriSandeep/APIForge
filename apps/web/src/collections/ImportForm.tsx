@@ -9,21 +9,21 @@ export function ImportForm({ token }: { token: string }) {
   const [owner, setOwner] = useState("personal");
   const queryClient = useQueryClient();
   const load = useMutation({
-    mutationFn: async (file: File) => api.importPostman(token, toTeamId(owner), await readJson(file)),
+    mutationFn: async (file: File) => api.importCollection(token, toTeamId(owner), await read(file)),
     onSuccess: () => Promise.all([collectionsKey, environmentsKey].map((queryKey) => queryClient.invalidateQueries({ queryKey }))),
   });
 
   return (
     <details className="import">
-      <summary>Import from Postman</summary>
+      <summary>Import a collection</summary>
       <div className="side-form">
-        <p className="muted">In Postman, export the collection as Collection v2.1 and choose that file here.</p>
+        <p className="muted">Choose a Swagger or OpenAPI file, or a collection exported from Postman as Collection v2.1.</p>
         <OwnerSelect token={token} label="Who can use the import" value={owner} onChange={setOwner} />
         <label htmlFor="import-file">Collection file</label>
         <input
           id="import-file"
           type="file"
-          accept=".json,application/json"
+          accept=".json,.yaml,.yml,application/json"
           disabled={load.isPending}
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -72,12 +72,8 @@ function Result({ result, onDismiss }: { result: ImportResult; onDismiss: () => 
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-async function readJson(file: File): Promise<unknown> {
-  // The server's limit. Without this check the person would only see a proxy error.
+async function read(file: File) {
+  // The server's limit. Without this check the person would wait for the upload first.
   if (file.size > 10_000_000) throw new Error("This file is larger than 10 MB, which is the most that can be imported.");
-  try {
-    return JSON.parse(await file.text());
-  } catch {
-    throw new Error("This is not a JSON file. In Postman, choose Export and then Collection v2.1.");
-  }
+  return file.text();
 }

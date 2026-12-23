@@ -14,7 +14,7 @@ export function collectionRoutes(collections: Collections, versions: Versions) {
     res.status(201).json(await collections.create(res.locals.user, newCollection.parse(req.body)));
   });
   router.post("/collections/import", async (req, res) => {
-    res.status(201).json(await collections.importPostman(res.locals.user, importedFile.parse(req.body)));
+    res.status(201).json(await collections.importFile(res.locals.user, importedFile.parse(req.body)));
   });
   router.patch("/collections/:id", async (req, res) => {
     await collections.rename(res.locals.user, id.parse(req.params.id), named.parse(req.body).name);

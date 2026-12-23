@@ -7,6 +7,7 @@ import type { ActiveEnvironments, Environment } from "../lib/api";
 import { ResponseView } from "../response/ResponseView";
 import { AuthPane } from "./AuthPane";
 import { BodyPane } from "./BodyPane";
+import { isCurl, parseCurl } from "./curl";
 import { ParamTable } from "./ParamTable";
 import { toRunRequest } from "./run-request";
 import { METHODS, savedAs, type Method, type RequestDraft, type TabsAction, type TabsState } from "./tabs";
@@ -25,13 +26,25 @@ type Props = {
   onShowVersions: (requestId: number) => void;
 };
 
-export function RequestEditor({ token, tabs: { tabs, activeId }, dispatch, hidden, environments, active, onShowVersions }: Props) {
+export function RequestEditor({ token, tabs: { tabs, activeId, nextId }, dispatch, hidden, environments, active, onShowVersions }: Props) {
   const [savingId, setSavingId] = useState<number | null>(null);
   const [pane, setPane] = useState<(typeof PANES)[number]>("Params");
+  const [pasted, setPasted] = useState<{ tabId: number; error?: string; warnings?: string[] } | null>(null);
   const request = tabs.find((t) => t.id === activeId)!;
   const edit = (patch: Partial<RequestDraft>) => dispatch({ type: "edit", patch });
   const { runs, send, clear } = useRuns(token);
   const run = runs[activeId];
+
+  function openCurl(command: string) {
+    try {
+      const { draft, warnings } = parseCurl(command);
+      dispatch({ type: "openDraft", draft });
+      setPasted({ tabId: nextId, warnings });
+    } catch (err) {
+      setPasted({ tabId: activeId, error: (err as Error).message });
+    }
+  }
+
   const isChanged = request.saved !== null && baselineOf(request) !== request.saved.baseline;
   const counts = { Params: request.params.length, Headers: request.headers.length, Auth: 0, Body: 0 };
 
@@ -75,7 +88,19 @@ export function RequestEditor({ token, tabs: { tabs, activeId }, dispatch, hidde
             <option key={m}>{m}</option>
           ))}
         </select>
-        <input aria-label="Request URL" placeholder="Enter a URL" spellCheck={false} value={request.url} onChange={(e) => edit({ url: e.target.value })} />
+        <input
+          aria-label="Request URL"
+          placeholder="Enter a URL or paste a cURL command"
+          spellCheck={false}
+          value={request.url}
+          onChange={(e) => edit({ url: e.target.value })}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData("text");
+            if (!isCurl(text)) return setPasted(null);
+            e.preventDefault();
+            openCurl(text);
+          }}
+        />
         {run?.state === "sending" ? (
           <button key="cancel" type="button" className="button" onClick={() => clear(activeId)}>
             Cancel
@@ -90,6 +115,19 @@ export function RequestEditor({ token, tabs: { tabs, activeId }, dispatch, hidde
         </button>
       </form>
       <div className="save-area">
+        {pasted?.tabId === activeId && (pasted.error || pasted.warnings?.length) && (
+          <div className="paste-note">
+            {pasted.error && <p role="alert">{pasted.error}</p>}
+            {pasted.warnings?.map((w) => (
+              <p key={w} className="warning">
+                {w}
+              </p>
+            ))}
+            <button className="link" onClick={() => setPasted(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
         {request.saved && (
           <p className="muted">
             <strong>{request.saved.name}</strong> <span>Version {request.saved.version}</span>

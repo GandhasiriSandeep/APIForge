@@ -60,7 +60,12 @@ A collection belongs to one person or to a team, and the team roles above decide
 
 Requests are stored as typed, so a token typed under Auth is visible to everyone who can open the collection. Use a secret variable instead; the app says so when you save.
 
-"Import from Postman" reads a collection exported as v2.0 or v2.1, up to 10 MB. Folders, requests, auth and variables come over, and the variables go into a new environment with the same owner. Scripts, form-data and file bodies, OAuth and other unsupported auth do not, and the result lists the requests concerned.
+"Import a collection" reads files up to 10 MB. The variables go into a new environment with the same owner, and the result lists what could not be brought over and for which requests.
+
+- **Postman**, exported as v2.0 or v2.1: folders, requests, auth and variables. Scripts, form-data and file bodies, OAuth and other unsupported auth are left out.
+- **OpenAPI 3.0 and 3.1, and Swagger 2.0**, as JSON or YAML: each operation becomes a request in a folder for its first tag, with example values from the file. The address of the API becomes the variable `baseUrl`, and auth uses empty variables to fill in. References to other files are not followed.
+
+To open a cURL command as a request, paste it into the URL field.
 
 ## History
 

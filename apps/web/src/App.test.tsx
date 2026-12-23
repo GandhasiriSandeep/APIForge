@@ -450,7 +450,7 @@ test("importing a Postman collection says what came over and what did not", asyn
       },
     },
   });
-  await userEvent.click(screen.getByText("Import from Postman"));
+  await userEvent.click(screen.getByText("Import a collection"));
   await userEvent.selectOptions(screen.getByLabelText("Who can use the import"), "Payments");
   const lists = () => calls.filter((c) => c.path === "/api/v1/collections" || c.path === "/api/v1/environments").length;
   const before = lists();
@@ -461,7 +461,7 @@ test("importing a Postman collection says what came over and what did not", asyn
   expect(result.textContent).toContain("environment Shop");
   expect(result.textContent).toContain("oauth2");
   expect(result.textContent).toContain("Ping");
-  expect(calls.find((c) => c.path.endsWith("/import"))!.body).toEqual({ teamId: 3, postman: { info: { name: "Shop" } } });
+  expect(calls.find((c) => c.path.endsWith("/import"))!.body).toEqual({ teamId: 3, file: '{"info":{"name":"Shop"}}' });
   expect(lists()).toBe(before + 2);
   await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   expect(screen.queryByRole("status", { name: "Import result" })).toBeNull();
@@ -469,12 +469,31 @@ test("importing a Postman collection says what came over and what did not", asyn
 
 test("a file that cannot be imported says why", async () => {
   await openEditor({ "/api/v1/collections/import": { status: 400, body: { error: { code: "invalid_file", message: "This is not a Postman collection." } } } });
-  await userEvent.click(screen.getByText("Import from Postman"));
-  await userEvent.upload(screen.getByLabelText("Collection file"), postmanFile("not json"));
-  expect((await screen.findByRole("alert")).textContent).toContain("not a JSON file");
+  await userEvent.click(screen.getByText("Import a collection"));
+  await userEvent.upload(screen.getByLabelText("Collection file"), postmanFile("x".repeat(10_000_001)));
+  expect((await screen.findByRole("alert")).textContent).toContain("10 MB");
   expect(calls.some((c) => c.path.endsWith("/import"))).toBe(false);
   await userEvent.upload(screen.getByLabelText("Collection file"), postmanFile("{}"));
   expect(await screen.findByText("This is not a Postman collection.")).toBeTruthy();
+});
+
+test("pasting a cURL command into the URL field opens it as a request", async () => {
+  await openEditor({});
+  const field = screen.getByLabelText<HTMLInputElement>("Request URL");
+  await userEvent.click(field);
+  await userEvent.paste("curl -k https://y.test/orders \\\n  -H 'content-type: application/json' -d '{\"a\":1}'");
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://y.test/orders");
+  expect(screen.getByLabelText<HTMLSelectElement>("Method").value).toBe("POST");
+  expect(screen.getByText(/--insecure/)).toBeTruthy();
+  // What was being edited is still there, in its own tab.
+  await userEvent.click(screen.getByRole("button", { name: "GET https://x.test" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test");
+  expect(screen.queryByText(/--insecure/)).toBeNull();
+
+  await userEvent.click(screen.getByLabelText("Request URL"));
+  await userEvent.paste("curl -X POST");
+  expect(screen.getByRole("alert").textContent).toContain("URL");
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test");
 });
 
 const pastRun = {

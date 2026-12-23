@@ -100,6 +100,9 @@ table.params :is(th, td).secret { width: 64px; text-align: center; }
 .tree-request { display: flex; align-items: baseline; gap: 8px; padding: 5px 6px; border-radius: 5px; text-align: left; overflow-wrap: anywhere; }
 .tree-request .method { font-size: 11px; }
 
+.paste-note { padding-bottom: 10px; }
+.paste-note p { margin: 0 0 4px; }
+
 .save-area { padding: 0 12px; }
 .save-area > p { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .save-area > p strong { color: var(--text); }

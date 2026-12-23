@@ -170,8 +170,8 @@ export const api = {
 
   collections: (token: string) => call<Collection[]>("/collections", { token }),
   createCollection: (token: string, name: string, teamId: number | null) => call<{ id: number }>("/collections", { token, body: { name, teamId } }),
-  importPostman: (token: string, teamId: number | null, postman: unknown) =>
-    call<ImportResult>("/collections/import", { token, body: { teamId, postman } }),
+  importCollection: (token: string, teamId: number | null, file: string) =>
+    call<ImportResult>("/collections/import", { token, body: { teamId, file } }),
   renameCollection: (token: string, id: number, name: string) => call<null>(`/collections/${id}`, { token, method: "PATCH", body: { name } }),
   deleteCollection: (token: string, id: number) => call<null>(`/collections/${id}`, { token, method: "DELETE" }),
   addFolder: (token: string, collectionId: number, name: string, parentId: number | null) =>

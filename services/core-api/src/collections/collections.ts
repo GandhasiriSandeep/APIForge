@@ -6,7 +6,8 @@ import type { Environments } from "../environments/environments.js";
 import { teamRole } from "../teams/teams.js";
 import type { User } from "../users/users.js";
 import { MAX_FOLDER_DEPTH } from "./limits.js";
-import { parsePostman, type ImportedFolder } from "./postman.js";
+import { parseImport } from "./import-file.js";
+import type { ImportedFolder } from "./imported.js";
 import { CONTENT_COLUMNS, fromColumns, requestContent, toColumns, type RequestContent } from "./content.js";
 
 const name = z.string().trim().min(1).max(255);
@@ -14,7 +15,7 @@ const comment = z.string().trim().min(1, "Say what changed").max(5000);
 
 export const named = z.object({ name });
 export const newCollection = z.object({ name, teamId: z.number().int().nullable() });
-export const importedFile = z.object({ teamId: z.number().int().nullable(), postman: z.unknown() });
+export const importedFile = z.object({ teamId: z.number().int().nullable(), file: z.string().max(10_000_000, "A file can have up to 10 MB") });
 export const newFolder = z.object({ name, parentId: z.number().int().nullable() });
 export const newRequest = z.object({ name, folderId: z.number().int().nullable(), content: requestContent, comment });
 export const newVersion = z.object({ content: requestContent, comment, isBreakingChange: z.boolean() });
@@ -160,9 +161,9 @@ export function createCollections(pool: Pool, environments: Environments) {
     },
 
     /** All or nothing: a file that fails halfway leaves no partial collection. */
-    async importPostman(user: User, { teamId, postman }: z.infer<typeof importedFile>) {
+    async importFile(user: User, { teamId, file: text }: z.infer<typeof importedFile>) {
       await requireTeamEditor(user, teamId);
-      const file = parsePostman(postman);
+      const { source, collection: file } = parseImport(text);
       let folderCount = 0;
       let requestCount = 0;
 
@@ -170,7 +171,7 @@ export function createCollections(pool: Pool, environments: Environments) {
         const collectionId = await insertCollection(db, user, file.name, teamId, file.description);
         const fill = async (parentId: number | null, { folders, requests }: Omit<ImportedFolder, "name">) => {
           for (const { name, content } of requests) {
-            await insertRequest(db, user, collectionId, { name, folderId: parentId, content, comment: "Imported from Postman" });
+            await insertRequest(db, user, collectionId, { name, folderId: parentId, content, comment: `Imported from ${source}` });
             requestCount++;
           }
           for (const folder of folders) {

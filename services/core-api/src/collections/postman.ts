@@ -1,18 +1,9 @@
 import { z } from "zod";
 import { ApiError } from "../errors.js";
 import { MAX_FOLDER_DEPTH } from "./limits.js";
+import { createWarnings, MAX_ITEMS, nameOf, tooLarge, type ImportedCollection, type ImportedFolder } from "./imported.js";
 import { requestContent, type RequestContent } from "./content.js";
 
-export type ImportedFolder = { name: string; folders: ImportedFolder[]; requests: { name: string; content: RequestContent }[] };
-export type ImportedCollection = Omit<ImportedFolder, "name"> & {
-  name: string;
-  description: string | null;
-  variables: { key: string; value: string; isSecret: boolean }[];
-  /** What could not be brought over, and which requests it concerns. */
-  warnings: { message: string; requests: string[] }[];
-};
-
-const MAX_ITEMS = 5000;
 const FOLDER_WARNING = `Folders nested more than ${MAX_FOLDER_DEPTH} levels deep were merged into the level above`;
 
 // Real files are loose about types: values may be null or numbers, and lists
@@ -72,17 +63,12 @@ const collection = z.object({
 /** Reads a collection exported from Postman in format v2.0 or v2.1. */
 export function parsePostman(json: unknown): ImportedCollection {
   const file = readFile(json);
-  const warnings = new Map<string, string[]>();
-  const warn = (message: string, requestName?: string) => {
-    const names = warnings.get(message) ?? [];
-    if (requestName) names.push(requestName);
-    warnings.set(message, names);
-  };
+  const { warn, warnings } = createWarnings();
 
   let count = 0;
   function readItems(items: unknown[], inherited: Auth, depth: number, into: Omit<ImportedFolder, "name">) {
     for (const raw of items) {
-      if (++count > MAX_ITEMS) throw new ApiError(400, "too_large", `A collection can have up to ${MAX_ITEMS} requests and folders`);
+      if (++count > MAX_ITEMS) throw tooLarge();
       const parsed = item.safeParse(raw);
       const name = nameOf((raw as { name?: unknown } | null)?.name);
       if (!parsed.success) {
@@ -119,7 +105,7 @@ export function parsePostman(json: unknown): ImportedCollection {
     description: file.info.description || null,
     ...root,
     variables,
-    warnings: [...warnings].map(([message, requests]) => ({ message, requests })),
+    warnings: warnings(),
   };
 }
 
@@ -137,7 +123,6 @@ function readFile(json: unknown) {
   return parsed.data;
 }
 
-const nameOf = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 255) : "Untitled");
 const toRow = ({ key, value, disabled }: Entry) => ({ key, value, enabled: !disabled });
 
 function hasScript(events: z.infer<typeof script>[]) {
