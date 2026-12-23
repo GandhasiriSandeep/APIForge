@@ -26,6 +26,9 @@ export function collectionRoutes(collections: Collections, versions: Versions, p
     res.status(204).end();
   });
 
+  router.get("/collections/:id/export", async (req, res) => {
+    res.json(await collections.exportFile(res.locals.user, id.parse(req.params.id)));
+  });
   router.post("/collections/:id/fork", async (req, res) => {
     res.status(201).json(await collections.fork(res.locals.user, id.parse(req.params.id), newCollection.parse(req.body)));
   });

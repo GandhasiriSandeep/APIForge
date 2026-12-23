@@ -705,3 +705,22 @@ test("members do not see notification channels", async () => {
   expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
   expect(calls.some((c) => c.path.endsWith("/channels"))).toBe(false);
 });
+
+test("a viewer downloads a collection as a Postman file", async () => {
+  const file = { info: { name: "Orders/EU" }, item: [] };
+  await openEditor({
+    "/api/v1/collections": { body: [collection({ name: "Orders/EU", access: "viewer", canEdit: false })] },
+    "/api/v1/collections/3/export": { body: file },
+  });
+  let saved: { name: string; blob: Blob } | undefined;
+  let blob: Blob;
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (b: Blob) => ((blob = b), "blob:x"), revokeObjectURL: () => {} }));
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    saved = { name: this.download, blob };
+  });
+  await userEvent.click(await screen.findByRole("link", { name: "Details of Orders/EU" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Download Postman file" }));
+  await vi.waitFor(() => expect(saved?.name).toBe("Orders-EU.postman_collection.json"));
+  click.mockRestore();
+  expect(JSON.parse(await saved!.blob.text())).toEqual(file);
+});

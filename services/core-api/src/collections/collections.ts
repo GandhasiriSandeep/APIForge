@@ -9,6 +9,7 @@ import type { User } from "../users/users.js";
 import { MAX_FOLDER_DEPTH } from "./limits.js";
 import { parseImport } from "./import-file.js";
 import type { ImportedFolder } from "./imported.js";
+import { toPostman } from "./postman-export.js";
 import { CONTENT_COLUMNS, fromColumns, requestContent, toColumns, type RequestContent } from "./content.js";
 
 const name = z.string().trim().min(1).max(255);
@@ -267,6 +268,28 @@ export function createCollections(pool: Pool, environments: Environments) {
     getRequest,
 
     requireAdmin: (user: User, id: number) => access(pool, user, id, "admin"),
+
+    /** The newest version of everything, as a file for Postman. */
+    async exportFile(user: User, id: number) {
+      const { name } = await access(pool, user, id, "read");
+      const [[[row]], [folders], [requests]] = await Promise.all([
+        pool.execute<RowDataPacket[]>("SELECT description FROM collections WHERE id = ?", [id]),
+        pool.execute<RowDataPacket[]>("SELECT id, parent_id, name FROM folders WHERE collection_id = ? ORDER BY order_index, name, id", [id]),
+        pool.execute<RowDataPacket[]>(
+          `SELECT d.folder_id, d.name, ${CONTENT_COLUMNS.map((c) => `v.${c}`).join(", ")}
+             FROM api_definitions d JOIN api_versions v ON v.id = d.current_version_id
+            WHERE d.collection_id = ? ORDER BY d.order_index, d.name, d.id`,
+          [id],
+        ),
+      ]);
+      const foldersIn = Map.groupBy(folders, (f) => f.parent_id as number | null);
+      const requestsIn = Map.groupBy(requests, (r) => r.folder_id as number | null);
+      const contents = (folderId: number | null): Omit<ImportedFolder, "name"> => ({
+        folders: (foldersIn.get(folderId) ?? []).map((f) => ({ name: f.name, ...contents(f.id) })),
+        requests: (requestsIn.get(folderId) ?? []).map((r) => ({ name: r.name, content: fromColumns(r) })),
+      });
+      return toPostman({ name, description: row?.description ?? null, ...contents(null) });
+    },
 
     /** A copy of the newest version of everything. Later changes on either side stay there. */
     async fork(user: User, sourceId: number, { name, teamId }: z.infer<typeof newCollection>) {

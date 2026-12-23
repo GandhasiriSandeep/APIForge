@@ -221,6 +221,8 @@ export const api = {
   deleteCollection: (token: string, id: number) => call<null>(`/collections/${id}`, { token, method: "DELETE" }),
   forkCollection: (token: string, id: number, name: string, teamId: number | null) =>
     call<{ id: number }>(`/collections/${id}/fork`, { token, body: { name, teamId } }),
+  /** A file for Postman. */
+  exportCollection: (token: string, id: number) => call<object>(`/collections/${id}/export`, { token }),
   permissions: (token: string, id: number) => call<Permission[]>(`/collections/${id}/permissions`, { token }),
   /** Also changes the permission of someone who already has one. */
   grantPermission: (token: string, id: number, body: NewPermission) => call<Permission[]>(`/collections/${id}/permissions`, { token, body }),

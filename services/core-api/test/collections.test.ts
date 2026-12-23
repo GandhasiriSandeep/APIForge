@@ -293,3 +293,18 @@ test("form-data and file bodies are saved with the names of their files", async 
     expect((await asha.call("get", `/requests/${res.body.id}`)).body.content.body).toEqual(body);
   }
 });
+
+test("everyone who can open a collection can export it, with the newest versions", async () => {
+  const folder = await addFolder("Admin");
+  const id = await addRequest({ folderId: folder });
+  await asha.call("post", `/requests/${id}/versions`, { content: { ...content, method: "PUT" }, comment: "Use PUT", isBreakingChange: false });
+  const { status, body } = await viewer.call("get", `/collections/${shared}/export`);
+  expect(status).toBe(200);
+  expect(body).toMatchObject({ info: { name: "Orders" }, item: [{ name: "Admin", item: [{ name: "Create order", request: { method: "PUT" } }] }] });
+
+  const copy = await outsider.call("post", "/collections/import", { teamId: null, file: JSON.stringify(body) });
+  expect(copy.body).toMatchObject({ folderCount: 1, requestCount: 1, warnings: [] });
+  const request = (await outsider.tree())[0].requests[0];
+  expect((await outsider.call("get", `/requests/${request.id}`)).body.content).toEqual({ ...content, method: "PUT" });
+  expect((await outsider.call("get", `/collections/${shared}/export`)).status).toBe(404);
+});
