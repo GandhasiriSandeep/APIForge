@@ -245,7 +245,7 @@ test("an environment that may not be changed is read-only", async () => {
 
 const person = (userId: number, name: string, role: string) => ({ userId, email: `${name.toLowerCase()}@example.com`, displayName: name, role });
 const team = (role: string, members = [person(1, "Asha", role), person(2, "Ben", "member"), person(3, "Chitra", "owner")]) => ({ id: 7, name: "Payments", role, members });
-const teamRoutes = (role: string) => ({ "/api/v1/teams": { body: [{ id: 7, name: "Payments", role }] }, "/api/v1/teams/7": { body: team(role) } });
+const teamRoutes = (role: string) => ({ "/api/v1/teams": { body: [{ id: 7, name: "Payments", role }] }, "/api/v1/teams/7": { body: team(role) }, "/api/v1/teams/7/channels": { body: { emailAvailable: true, channels: [] } } });
 async function openTeam(role: string, routes: Record<string, Reply> = {}) {
   await openEditor({ ...teamRoutes(role), ...routes });
   await userEvent.click(screen.getByRole("link", { name: "Teams" }));
@@ -656,4 +656,52 @@ test("a person can remove a collection that was shared with them from their list
   await userEvent.click(await screen.findByRole("button", { name: "Leave collection" }));
   await userEvent.click(screen.getByRole("button", { name: "Leave Orders" }));
   await vi.waitFor(() => expect(window.location.pathname).toBe("/collections"));
+});
+
+const channel = (id: number, type: string, label: string, more = {}) => ({ id, type, label, isEnabled: true, lastDelivery: null, ...more });
+
+test("an admin adds, tests, pauses and removes notification channels", async () => {
+  const lastDelivery = { status: "failed", error: "Mailbox unavailable", at: "2026-12-23T10:00:00Z" };
+  const list = { emailAvailable: true, channels: [channel(4, "email", "pay@example.com", { lastDelivery })] };
+  await openTeam("admin", {
+    "/api/v1/teams/7/channels": { body: list },
+    "POST /api/v1/teams/7/channels": { status: 201, body: { id: 5 } },
+    "POST /api/v1/teams/7/channels/4/test": { body: null },
+    "PATCH /api/v1/teams/7/channels/4": { body: null },
+    "DELETE /api/v1/teams/7/channels/4": { body: null },
+  });
+  expect(await screen.findByText(/Mailbox unavailable/)).toBeTruthy();
+
+  await userEvent.type(screen.getByLabelText("Slack webhook"), "https://hooks.slack.com/services/T/B/x");
+  await userEvent.click(screen.getByRole("button", { name: "Add channel" }));
+  expect(calls).toContainEqual(expect.objectContaining({ path: "/api/v1/teams/7/channels", body: { type: "slack", target: "https://hooks.slack.com/services/T/B/x" } }));
+  await vi.waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Slack webhook").value).toBe(""));
+
+  await userEvent.selectOptions(screen.getByLabelText("Kind of channel"), "email");
+  expect(screen.getByLabelText("Email address")).toBeTruthy();
+
+  await userEvent.click(screen.getByRole("button", { name: "Send a test to pay@example.com" }));
+  expect(await screen.findByText("Test message sent to pay@example.com.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("checkbox", { name: "Notify pay@example.com" }));
+  await vi.waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ path: "/api/v1/teams/7/channels/4", body: { isEnabled: false } })));
+  list.channels = [];
+  await userEvent.click(screen.getByRole("button", { name: "Remove pay@example.com" }));
+  await vi.waitFor(() => expect(screen.queryByText("pay@example.com")).toBeNull());
+});
+
+test("a failed test message says why", async () => {
+  await openTeam("owner", {
+    "/api/v1/teams/7/channels": { body: { emailAvailable: false, channels: [channel(4, "slack", "Slack webhook ending in 1234")] } },
+    "POST /api/v1/teams/7/channels/4/test": { status: 502, body: { error: { code: "delivery_failed", message: "Slack answered with 404" } } },
+  });
+  await userEvent.click(await screen.findByRole("button", { name: "Send a test to Slack webhook ending in 1234" }));
+  expect(await screen.findByText("Slack answered with 404")).toBeTruthy();
+  // Without a mail server there is only one kind to choose.
+  expect(screen.queryByLabelText("Kind of channel")).toBeNull();
+});
+
+test("members do not see notification channels", async () => {
+  await openTeam("member");
+  expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
+  expect(calls.some((c) => c.path.endsWith("/channels"))).toBe(false);
 });

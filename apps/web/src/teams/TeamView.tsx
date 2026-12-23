@@ -5,6 +5,7 @@ import { environmentsKey } from "../environments/use-environments";
 import { ConfirmButton } from "../layout/ConfirmButton";
 import { NameForm } from "../layout/NameForm";
 import { api, type Member, type Role, type TeamDetails } from "../lib/api";
+import { NotificationsSection } from "./NotificationsSection";
 import { teamKey, teamsKey } from "./use-teams";
 
 const ROLES: { role: Role; name: string }[] = [
@@ -110,6 +111,8 @@ function Team({ token, team, userId }: { token: string; team: TeamDetails; userI
       <p className="muted note">
         Members use and edit what the team shares. Viewers only use it. Admins also manage people, and owners can delete the team.
       </p>
+
+      {isManager && <NotificationsSection token={token} teamId={team.id} />}
 
       <div className="detail-actions">
         <ConfirmButton label="Leave team" confirmLabel={`Leave ${team.name}`} disabled={busy} onConfirm={() => leave.mutate(() => api.removeMember(token, team.id, userId))} />

@@ -63,6 +63,14 @@ export type Role = "owner" | "admin" | "member" | "viewer";
 export type Team = { id: number; name: string; /** The signed-in person's own role. */ role: Role };
 export type Member = { userId: number; email: string; displayName: string | null; role: Role };
 export type TeamDetails = Team & { members: Member[] };
+export type Channel = {
+  id: number;
+  type: "email" | "slack";
+  /** The address, or the end of the webhook, which is itself a secret. */
+  label: string;
+  isEnabled: boolean;
+  lastDelivery: { status: "pending" | "sent" | "failed"; error: string | null; at: string } | null;
+};
 
 type Row = Pair & { enabled: boolean };
 export type RequestContent = {
@@ -196,6 +204,14 @@ export const api = {
   setRole: (token: string, id: number, userId: number, role: Role) =>
     call<TeamDetails>(`/teams/${id}/members/${userId}`, { token, method: "PUT", body: { role } }),
   removeMember: (token: string, id: number, userId: number) => call<null>(`/teams/${id}/members/${userId}`, { token, method: "DELETE" }),
+
+  channels: (token: string, teamId: number) => call<{ emailAvailable: boolean; channels: Channel[] }>(`/teams/${teamId}/channels`, { token }),
+  addChannel: (token: string, teamId: number, type: Channel["type"], target: string) =>
+    call<{ id: number }>(`/teams/${teamId}/channels`, { token, body: { type, target } }),
+  setChannelEnabled: (token: string, teamId: number, id: number, isEnabled: boolean) =>
+    call<null>(`/teams/${teamId}/channels/${id}`, { token, method: "PATCH", body: { isEnabled } }),
+  removeChannel: (token: string, teamId: number, id: number) => call<null>(`/teams/${teamId}/channels/${id}`, { token, method: "DELETE" }),
+  testChannel: (token: string, teamId: number, id: number) => call<null>(`/teams/${teamId}/channels/${id}/test`, { token, method: "POST" }),
 
   collections: (token: string) => call<Collection[]>("/collections", { token }),
   createCollection: (token: string, name: string, teamId: number | null) => call<{ id: number }>("/collections", { token, body: { name, teamId } }),

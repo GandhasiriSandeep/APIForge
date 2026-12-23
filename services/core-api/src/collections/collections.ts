@@ -4,6 +4,7 @@ import { transaction } from "../db/transaction.js";
 import { ApiError } from "../errors.js";
 import type { Environments } from "../environments/environments.js";
 import { teamRole, type Role } from "../teams/teams.js";
+import { announceBreakingChange } from "../notifications/dispatcher.js";
 import type { User } from "../users/users.js";
 import { MAX_FOLDER_DEPTH } from "./limits.js";
 import { parseImport } from "./import-file.js";
@@ -116,6 +117,7 @@ export function createCollections(pool: Pool, environments: Environments) {
       [requestId, number, input.comment, input.isBreakingChange, user.id, ...toColumns(input.content)],
     );
     await db.execute("UPDATE api_definitions SET current_version_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [version.insertId, requestId]);
+    return version.insertId;
   }
 
   async function insertRequest(db: PoolConnection, user: User, collectionId: number, input: z.infer<typeof newRequest>) {
@@ -328,9 +330,10 @@ export function createCollections(pool: Pool, environments: Environments) {
     async addVersion(user: User, id: number, input: z.infer<typeof newVersion>) {
       await transaction(pool, async (db) => {
         await db.execute("SELECT id FROM api_definitions WHERE id = ? FOR UPDATE", [id]);
-        await accessVia(db, user, "api_definitions", id, "edit");
+        const collection = await accessVia(db, user, "api_definitions", id, "edit");
         const [rows] = await db.execute<RowDataPacket[]>("SELECT MAX(version_number) AS latest FROM api_versions WHERE api_definition_id = ?", [id]);
-        await insertVersion(db, user, id, rows[0]!.latest + 1, input);
+        const versionId = await insertVersion(db, user, id, rows[0]!.latest + 1, input);
+        if (input.isBreakingChange) await announceBreakingChange(db, collection.id, versionId);
       });
       return getRequest(user, id);
     },

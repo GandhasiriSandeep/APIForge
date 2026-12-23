@@ -16,6 +16,9 @@ import { environmentRoutes } from "./environments/routes.js";
 import type { SecretBox } from "./environments/secret-box.js";
 import { createHistory } from "./history/history.js";
 import { historyRoutes } from "./history/routes.js";
+import { createChannels } from "./notifications/channels.js";
+import { createMessenger, type Messenger } from "./notifications/messenger.js";
+import { channelRoutes } from "./notifications/routes.js";
 import { runHandler } from "./runs/runs.js";
 import { teamRoutes } from "./teams/routes.js";
 import { createTeams } from "./teams/teams.js";
@@ -31,9 +34,11 @@ export type AppDeps = {
   issueDevToken?: IssueDevToken;
   runnerUrl: string;
   secrets: SecretBox;
+  /** Without it, Slack works and email does not. */
+  messenger?: Messenger;
 };
 
-export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl, secrets }: AppDeps) {
+export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl, secrets, messenger = createMessenger({}) }: AppDeps) {
   const app = express();
   app.use(helmet());
   app.use(
@@ -72,7 +77,9 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   api.get("/me", (_req, res) => {
     res.json(res.locals.user);
   });
-  api.use("/teams", teamRoutes(createTeams(pool)));
+  const teams = createTeams(pool);
+  api.use("/teams", teamRoutes(teams));
+  api.use("/teams/:teamId/channels", channelRoutes(createChannels({ pool, teams, secrets, messenger })));
   const environments = createEnvironments(pool, secrets);
   const collections = createCollections(pool, environments);
   api.use(collectionRoutes(collections, createVersions(pool, collections), createPermissions(pool, collections)));

@@ -56,6 +56,14 @@ Files in form-data, or a file as the whole body, can have up to 10 MB together. 
 
 A team always has at least one owner. People can be added once they have signed in to APIForge.
 
+## Notifications
+
+Owners and admins of a team add Slack webhooks and email addresses under "Notifications" in the team, and can send a test message. When someone saves a version marked as breaking, a message goes to the team that the collection belongs to and to every team it is shared with. It has the names of the request, the collection and the person, the comment and a link, but nothing from the request itself. Nobody is notified about personal collections that are not shared with a team, and people a collection is shared with directly are not notified either.
+
+Webhooks and addresses are stored encrypted. Slack works without any setting on the server, which must be able to reach `hooks.slack.com`. For email, set `SMTP_URL` and `MAIL_FROM`. `APP_URL` is used for the links.
+
+Messages wait in the MySQL table `notification_deliveries`, and every Core API pod sends from it. A failed message is tried again after 1, 5, 30 and 120 minutes. In rare cases, such as a pod that stops while sending, a message can arrive twice.
+
 ## Collections
 
 A collection belongs to one person or to a team, and the team roles above decide who may change it. Every save of a request adds a version with a comment, and earlier versions are kept. Under "See all versions", people can compare any two, comment on them, and open an earlier one to save it again as the newest.
@@ -109,5 +117,7 @@ With `AUTH_MODE=sso`, the web app sends people to `SSO_LOGIN_URL?redirect_uri=<a
      --from-literal=DATABASE_URL='mysql://user:password@host:3306/apiforge' \
      --from-literal=ENCRYPTION_KEY="$(openssl rand -base64 32)"
    ```
+
+   To send email, add `SMTP_URL` here too, and `MAIL_FROM` in `kustomization.yaml`.
 
 3. Run `kubectl apply -k deploy/k8s`. Each API pod applies pending migrations before it starts.

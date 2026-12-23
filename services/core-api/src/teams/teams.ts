@@ -67,6 +67,9 @@ export function createTeams(pool: Pool) {
   }
 
   return {
+    /** For features that belong to a team. */
+    requireManager: (user: User, teamId: number) => requireManager(pool, user, teamId),
+
     async list(user: User): Promise<Membership[]> {
       const [rows] = await pool.execute<RowDataPacket[]>(
         "SELECT t.id, t.name, m.role FROM team_members m JOIN teams t ON t.id = m.team_id WHERE m.user_id = ? ORDER BY t.name",

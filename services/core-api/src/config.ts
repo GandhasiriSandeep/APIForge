@@ -18,6 +18,10 @@ export type Config = {
   databaseUrl: string;
   runnerUrl: string;
   encryptionKey: string;
+  /** Where people open the web app, for links in messages. No slash at the end. */
+  appUrl: string;
+  slackUrl?: string;
+  email?: { smtpUrl: string; from: string };
   auth: SsoAuthConfig | DevAuthConfig;
 };
 
@@ -28,15 +32,20 @@ const common = z.object({
   DATABASE_URL: z.string(),
   RUNNER_URL: z.url(),
   ENCRYPTION_KEY: z.string(),
+  SLACK_URL: z.url().optional(),
+  SMTP_URL: z.url().optional(),
+  MAIL_FROM: z.string().optional(),
 });
 
 const devSchema = common.extend({
   AUTH_MODE: z.literal("dev"),
+  APP_URL: z.url().default("http://localhost:5173"),
   DEV_JWT_SECRET: z.string().min(32).optional(),
 });
 
 const ssoSchema = common.extend({
   AUTH_MODE: z.literal("sso"),
+  APP_URL: z.url(),
   SSO_LOGIN_URL: z.url(),
   JWT_ISSUER: z.string(),
   JWT_AUDIENCE: z.string(),
@@ -56,7 +65,19 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   if (!parsed.success) throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   const e = parsed.data;
 
-  return { port: e.PORT, logLevel: e.LOG_LEVEL, databaseUrl: e.DATABASE_URL, runnerUrl: e.RUNNER_URL, encryptionKey: e.ENCRYPTION_KEY, auth: authConfig(e) };
+  if (Boolean(e.SMTP_URL) !== Boolean(e.MAIL_FROM)) throw new Error("Set both SMTP_URL and MAIL_FROM to send email, or neither");
+
+  return {
+    port: e.PORT,
+    logLevel: e.LOG_LEVEL,
+    databaseUrl: e.DATABASE_URL,
+    runnerUrl: e.RUNNER_URL,
+    encryptionKey: e.ENCRYPTION_KEY,
+    appUrl: e.APP_URL.replace(/\/+$/, ""),
+    slackUrl: e.SLACK_URL,
+    email: e.SMTP_URL && e.MAIL_FROM ? { smtpUrl: e.SMTP_URL, from: e.MAIL_FROM } : undefined,
+    auth: authConfig(e),
+  };
 }
 
 function authConfig(e: z.infer<typeof schema>): Config["auth"] {
