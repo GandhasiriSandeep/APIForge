@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: apiforge
+resources:
+  - namespace.yaml
+  - core-api.yaml
+  - web.yaml
+  - ingress.yaml
+images:
+  - name: apiforge/core-api
+    newName: registry.example.com/apiforge/core-api
+    newTag: "0.1.0"
+  - name: apiforge/web
+    newName: registry.example.com/apiforge/web
+    newTag: "0.1.0"
+configMapGenerator:
+  - name: core-api
+    literals:
+      - AUTH_MODE=sso
+      - SSO_LOGIN_URL=https://sso.example.com/login
+      - JWT_ISSUER=https://sso.example.com
+      - JWT_AUDIENCE=apiforge
+      - JWT_JWKS_URL=https://sso.example.com/.well-known/jwks.json
