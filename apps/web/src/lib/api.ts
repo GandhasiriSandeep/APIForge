@@ -78,12 +78,29 @@ export type RequestContent = {
     | { type: "form-data"; fields: (Row & { isFile: boolean })[] }
     | { type: "binary"; fileName: string };
 };
+export type Permission = {
+  id: number;
+  kind: "user" | "team";
+  name: string;
+  /** null for a team. */
+  email: string | null;
+  /** null for a person. */
+  teamId: number | null;
+  permission: "viewer" | "editor" | "admin";
+};
+export type NewPermission = { permission: Permission["permission"] } & ({ email: string } | { teamId: number });
 export type Collection = {
   id: number;
   name: string;
   teamId: number | null;
   teamName: string | null;
+  /** Whose personal collection this is. null when it is one's own or a team's. */
+  ownerName: string | null;
+  access: Permission["permission"];
   canEdit: boolean;
+  forkedFromId: number | null;
+  /** Whether it was shared with this person directly, which they can give up. */
+  canLeave: boolean;
   folders: { id: number; parentId: number | null; name: string }[];
   requests: { id: number; folderId: number | null; name: string; method: Method; version: number }[];
 };
@@ -186,6 +203,13 @@ export const api = {
     call<ImportResult>("/collections/import", { token, body: { teamId, file } }),
   renameCollection: (token: string, id: number, name: string) => call<null>(`/collections/${id}`, { token, method: "PATCH", body: { name } }),
   deleteCollection: (token: string, id: number) => call<null>(`/collections/${id}`, { token, method: "DELETE" }),
+  forkCollection: (token: string, id: number, name: string, teamId: number | null) =>
+    call<{ id: number }>(`/collections/${id}/fork`, { token, body: { name, teamId } }),
+  permissions: (token: string, id: number) => call<Permission[]>(`/collections/${id}/permissions`, { token }),
+  /** Also changes the permission of someone who already has one. */
+  grantPermission: (token: string, id: number, body: NewPermission) => call<Permission[]>(`/collections/${id}/permissions`, { token, body }),
+  revokePermission: (token: string, id: number, permissionId: number | "me") =>
+    call<null>(`/collections/${id}/permissions/${permissionId}`, { token, method: "DELETE" }),
   addFolder: (token: string, collectionId: number, name: string, parentId: number | null) =>
     call<{ id: number }>(`/collections/${collectionId}/folders`, { token, body: { name, parentId } }),
   renameFolder: (token: string, id: number, name: string) => call<null>(`/folders/${id}`, { token, method: "PATCH", body: { name } }),

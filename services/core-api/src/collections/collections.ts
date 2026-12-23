@@ -3,7 +3,7 @@ import { z } from "zod";
 import { transaction } from "../db/transaction.js";
 import { ApiError } from "../errors.js";
 import type { Environments } from "../environments/environments.js";
-import { teamRole } from "../teams/teams.js";
+import { teamRole, type Role } from "../teams/teams.js";
 import type { User } from "../users/users.js";
 import { MAX_FOLDER_DEPTH } from "./limits.js";
 import { parseImport } from "./import-file.js";
@@ -21,30 +21,77 @@ export const newRequest = z.object({ name, folderId: z.number().int().nullable()
 export const newVersion = z.object({ content: requestContent, comment, isBreakingChange: z.boolean() });
 
 type Db = Pool | PoolConnection;
-type Collection = { id: number; name: string; teamId: number | null; teamName: string | null; canEdit: boolean };
+const ACCESS = ["viewer", "editor", "admin"] as const;
+type Collection = {
+  id: number;
+  name: string;
+  teamId: number | null;
+  teamName: string | null;
+  ownerId: number | null;
+  /** Whose personal collection this is. null when it is one's own or a team's. */
+  ownerName: string | null;
+  access: (typeof ACCESS)[number];
+  canEdit: boolean;
+  forkedFromId: number | null;
+  /** Whether it was shared with this person directly, which they can give up. */
+  canLeave: boolean;
+};
+
+/** What a team role gives in the team's own collections, as a level of ACCESS. 0 is nothing. */
+function levelInTeam(role: Role | null, isCreator: boolean) {
+  if (!role) return 0;
+  if (role === "viewer") return 1;
+  return role === "member" && !isCreator ? 2 : 3;
+}
 
 const missing = (what: string) => new ApiError(404, "not_found", `That ${what} does not exist or is not shared with you`);
 
 export function createCollections(pool: Pool, environments: Environments) {
-  /** The one place that decides who sees which collection. */
+  /** The one place that decides who sees which collection, and what they may do with it. */
   async function visible(db: Db, user: User, id?: number): Promise<Collection[]> {
+    // `permission + 0` is its place in the ENUM, so a higher number allows more.
     const [rows] = await db.execute<RowDataPacket[]>(
-      `SELECT c.id, c.name, c.team_id, t.name AS team_name, m.role
+      `SELECT c.id, c.name, c.team_id, c.owner_user_id, c.created_by, c.forked_from, t.name AS team_name,
+              COALESCE(o.display_name, o.email) AS owner_name, m.role, given.level, given.is_personal
          FROM collections c
          LEFT JOIN teams t ON t.id = c.team_id
+         LEFT JOIN users o ON o.id = c.owner_user_id
          LEFT JOIN team_members m ON m.team_id = c.team_id AND m.user_id = ?
-        WHERE (c.owner_user_id = ? OR m.user_id IS NOT NULL)
+         LEFT JOIN (
+           SELECT p.collection_id, MAX(IF(tm.role = 'viewer', 1, p.permission + 0)) AS level, MAX(p.user_id IS NOT NULL) AS is_personal
+             FROM collection_permissions p
+             LEFT JOIN team_members tm ON tm.team_id = p.team_id AND tm.user_id = ?
+            WHERE p.user_id = ? OR tm.user_id IS NOT NULL
+            GROUP BY p.collection_id
+         ) given ON given.collection_id = c.id
+        WHERE (c.owner_user_id = ? OR m.user_id IS NOT NULL OR given.level IS NOT NULL)
           ${id === undefined ? "" : "AND c.id = ?"}
         ORDER BY c.name, c.id`,
-      id === undefined ? [user.id, user.id] : [user.id, user.id, id],
+      [user.id, user.id, user.id, user.id, ...(id === undefined ? [] : [id])],
     );
-    return rows.map((r) => ({ id: r.id, name: r.name, teamId: r.team_id, teamName: r.team_name, canEdit: r.team_id === null || r.role !== "viewer" }));
+    return rows.map((r) => {
+      const isMine = r.owner_user_id === user.id;
+      const level = Math.max(isMine ? 3 : levelInTeam(r.role, r.created_by === user.id), Number(r.level ?? 0));
+      return {
+        id: r.id,
+        name: r.name,
+        teamId: r.team_id,
+        teamName: r.team_name,
+        ownerId: r.owner_user_id,
+        ownerName: isMine ? null : r.owner_name,
+        access: ACCESS[level - 1]!,
+        canEdit: level >= 2,
+        forkedFromId: r.forked_from,
+        canLeave: Boolean(r.is_personal),
+      };
+    });
   }
 
-  async function access(db: Db, user: User, collectionId: number, need: "read" | "edit", what = "collection") {
+  async function access(db: Db, user: User, collectionId: number, need: "read" | "edit" | "admin", what = "collection") {
     const [collection] = await visible(db, user, collectionId);
     if (!collection) throw missing(what);
     if (need === "edit" && !collection.canEdit) throw new ApiError(403, "forbidden", "You can use this collection but not change it");
+    if (need === "admin" && collection.access !== "admin") throw new ApiError(403, "forbidden", "Only admins of this collection can do that");
     return collection;
   }
 
@@ -148,7 +195,7 @@ export function createCollections(pool: Pool, environments: Environments) {
       ]);
       const foldersOf = Map.groupBy(folders, (f) => f.collection_id as number);
       const requestsOf = Map.groupBy(requests, (r) => r.collection_id as number);
-      return collections.map((c) => ({
+      return collections.map(({ ownerId: _ownerId, ...c }) => ({
         ...c,
         folders: (foldersOf.get(c.id) ?? []).map((f) => ({ id: f.id, parentId: f.parent_id, name: f.name })),
         requests: (requestsOf.get(c.id) ?? []).map((r) => ({ id: r.id, folderId: r.folder_id, name: r.name, method: r.method, version: r.version_number })),
@@ -192,7 +239,7 @@ export function createCollections(pool: Pool, environments: Environments) {
     },
 
     async remove(user: User, id: number) {
-      await access(pool, user, id, "edit");
+      await access(pool, user, id, "admin");
       await pool.execute("DELETE FROM collections WHERE id = ?", [id]);
     },
 
@@ -216,6 +263,55 @@ export function createCollections(pool: Pool, environments: Environments) {
     },
 
     getRequest,
+
+    requireAdmin: (user: User, id: number) => access(pool, user, id, "admin"),
+
+    /** A copy of the newest version of everything. Later changes on either side stay there. */
+    async fork(user: User, sourceId: number, { name, teamId }: z.infer<typeof newCollection>) {
+      const source = await access(pool, user, sourceId, "read");
+      await requireTeamEditor(user, teamId);
+      const id = await transaction(pool, async (db) => {
+        const [[original]] = await db.execute<RowDataPacket[]>("SELECT description FROM collections WHERE id = ?", [sourceId]);
+        if (!original) throw missing("collection");
+        const copyId = await insertCollection(db, user, name, teamId, original.description);
+        await db.execute("UPDATE collections SET forked_from = ? WHERE id = ?", [sourceId, copyId]);
+
+        const [folders] = await db.execute<RowDataPacket[]>("SELECT id, parent_id, name, order_index FROM folders WHERE collection_id = ?", [sourceId]);
+        const childrenOf = Map.groupBy(folders, (f) => f.parent_id as number | null);
+        const newFolderId = new Map<number, number>();
+        const copyFolders = async (parentId: number | null) => {
+          for (const f of childrenOf.get(parentId) ?? []) {
+            const [created] = await db.execute<ResultSetHeader>("INSERT INTO folders (collection_id, parent_id, name, order_index) VALUES (?, ?, ?, ?)", [
+              copyId,
+              parentId === null ? null : newFolderId.get(parentId)!,
+              f.name,
+              f.order_index,
+            ]);
+            newFolderId.set(f.id, created.insertId);
+            await copyFolders(f.id);
+          }
+        };
+        await copyFolders(null);
+
+        const [requests] = await db.execute<RowDataPacket[]>(
+          `SELECT d.folder_id, d.name, d.order_index, v.version_number, ${CONTENT_COLUMNS.map((c) => `v.${c}`).join(", ")}
+             FROM api_definitions d JOIN api_versions v ON v.id = d.current_version_id
+            WHERE d.collection_id = ? ORDER BY d.id`,
+          [sourceId],
+        );
+        for (const r of requests) {
+          const requestId = await insertRequest(db, user, copyId, {
+            name: r.name,
+            folderId: r.folder_id === null ? null : newFolderId.get(r.folder_id)!,
+            content: fromColumns(r),
+            comment: `Forked from ${source.name}, version ${r.version_number}`,
+          });
+          if (r.order_index) await db.execute("UPDATE api_definitions SET order_index = ? WHERE id = ?", [r.order_index, requestId]);
+        }
+        return copyId;
+      });
+      return { id };
+    },
 
     async requireReadable(user: User, requestId: number) {
       await accessVia(pool, user, "api_definitions", requestId, "read");

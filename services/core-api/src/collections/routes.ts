@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { importedFile, named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
+import { newPermission, type Permissions } from "./permissions.js";
 import { newComment, type Versions } from "./versions.js";
 
 const id = z.coerce.number().int();
 
-export function collectionRoutes(collections: Collections, versions: Versions) {
+export function collectionRoutes(collections: Collections, versions: Versions, permissions: Permissions) {
   const router = Router();
   router.get("/collections", async (_req, res) => {
     res.json(await collections.tree(res.locals.user));
@@ -22,6 +23,24 @@ export function collectionRoutes(collections: Collections, versions: Versions) {
   });
   router.delete("/collections/:id", async (req, res) => {
     await collections.remove(res.locals.user, id.parse(req.params.id));
+    res.status(204).end();
+  });
+
+  router.post("/collections/:id/fork", async (req, res) => {
+    res.status(201).json(await collections.fork(res.locals.user, id.parse(req.params.id), newCollection.parse(req.body)));
+  });
+  router.get("/collections/:id/permissions", async (req, res) => {
+    res.json(await permissions.list(res.locals.user, id.parse(req.params.id)));
+  });
+  router.post("/collections/:id/permissions", async (req, res) => {
+    res.json(await permissions.grant(res.locals.user, id.parse(req.params.id), newPermission.parse(req.body)));
+  });
+  router.delete("/collections/:id/permissions/me", async (req, res) => {
+    await permissions.leave(res.locals.user, id.parse(req.params.id));
+    res.status(204).end();
+  });
+  router.delete("/collections/:id/permissions/:permissionId", async (req, res) => {
+    await permissions.revoke(res.locals.user, id.parse(req.params.id), id.parse(req.params.permissionId));
     res.status(204).end();
   });
 

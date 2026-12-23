@@ -70,9 +70,9 @@ test("the tree shows collections with their folders and requests", async () => {
   const inner = await addFolder("Refunds", folder);
   const saved = await addRequest({ folderId: inner });
   expect(await asha.tree()).toEqual([
-    { id: mine, name: "Drafts", teamId: null, teamName: null, canEdit: true, folders: [], requests: [] },
+    { id: mine, name: "Drafts", teamId: null, teamName: null, ownerName: null, access: "admin", canEdit: true, forkedFromId: null, canLeave: false, folders: [], requests: [] },
     {
-      id: shared, name: "Orders", teamId, teamName: "Payments", canEdit: true,
+      id: shared, name: "Orders", teamId, teamName: "Payments", ownerName: null, access: "admin", canEdit: true, forkedFromId: null, canLeave: false,
       folders: [{ id: folder, parentId: null, name: "Admin" }, { id: inner, parentId: folder, name: "Refunds" }],
       requests: [{ id: saved, folderId: inner, name: "Create order", method: "POST", version: 1 }],
     },

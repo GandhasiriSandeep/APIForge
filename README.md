@@ -60,6 +60,18 @@ A team always has at least one owner. People can be added once they have signed 
 
 A collection belongs to one person or to a team, and the team roles above decide who may change it. Every save of a request adds a version with a comment, and earlier versions are kept. Under "See all versions", people can compare any two, comment on them, and open an earlier one to save it again as the newest.
 
+An admin of a collection can share it with single people, or with a team they are in:
+
+| | Viewer | Editor | Admin |
+| --- | --- | --- | --- |
+| Use and fork it | yes | yes | yes |
+| Change it | | yes | yes |
+| Share and delete it | | | yes |
+
+In a team's own collections, owners and admins of the team are admins, members are editors and viewers are viewers. Whoever created a collection is its admin too. Sharing only adds to this, and viewers of a team stay viewers when their team is given more.
+
+A fork is a separate copy with the newest version of every request.
+
 Requests are stored as typed, so a token typed under Auth is visible to everyone who can open the collection. Use a secret variable instead; the app says so when you save.
 
 "Import a collection" reads files up to 10 MB. The variables go into a new environment with the same owner, and the result lists what could not be brought over and for which requests.

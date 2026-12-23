@@ -9,6 +9,7 @@ import type { VerifyToken } from "./auth/identity.js";
 import { requireUser } from "./auth/require-user.js";
 import { createCollections } from "./collections/collections.js";
 import { collectionRoutes } from "./collections/routes.js";
+import { createPermissions } from "./collections/permissions.js";
 import { createVersions } from "./collections/versions.js";
 import { createEnvironments } from "./environments/environments.js";
 import { environmentRoutes } from "./environments/routes.js";
@@ -74,7 +75,7 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   api.use("/teams", teamRoutes(createTeams(pool)));
   const environments = createEnvironments(pool, secrets);
   const collections = createCollections(pool, environments);
-  api.use(collectionRoutes(collections, createVersions(pool, collections)));
+  api.use(collectionRoutes(collections, createVersions(pool, collections), createPermissions(pool, collections)));
   api.use("/environments", environmentRoutes(environments));
   const history = createHistory(pool);
   api.use("/history", historyRoutes(history));

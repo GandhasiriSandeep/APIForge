@@ -107,7 +107,10 @@ export function createTeams(pool: Pool) {
     async remove(user: User, teamId: number) {
       if ((await myRole(pool, user, teamId)) !== "owner") throw new ApiError(403, "forbidden", "Only an owner can delete the team");
       try {
-        await pool.execute("DELETE FROM teams WHERE id = ?", [teamId]);
+        await transaction(pool, async (db) => {
+          await db.execute("DELETE FROM collection_permissions WHERE team_id = ?", [teamId]);
+          await db.execute("DELETE FROM teams WHERE id = ?", [teamId]);
+        });
       } catch (err) {
         // Foreign keys stop this while the team still owns something.
         if (err instanceof Error && "code" in err && err.code === "ER_ROW_IS_REFERENCED_2") {

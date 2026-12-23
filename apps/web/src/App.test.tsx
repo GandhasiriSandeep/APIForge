@@ -303,7 +303,7 @@ const savedContent = {
   method: "GET", url: "https://x.test/orders", params: [], headers: [], auth: { type: "none" }, body: { type: "none" },
 };
 const collection = (over: object = {}) => ({
-  id: 3, name: "Orders", teamId: null, teamName: null, canEdit: true,
+  id: 3, name: "Orders", teamId: null, teamName: null, ownerName: null, access: "admin", canEdit: true, canLeave: false, forkedFromId: null,
   folders: [{ id: 8, parentId: null, name: "Admin" }, { id: 9, parentId: 8, name: "Refunds" }],
   requests: [{ id: 20, folderId: 9, name: "Get order", method: "GET", version: 2 }],
   ...over,
@@ -595,4 +595,65 @@ test("a file can be sent as the whole body", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Send" }));
   await screen.findByText("201 Created");
   expect(calls.find((c) => c.path === "/api/v1/runs")!.body.body).toMatchObject({ type: "binary", file: { name: "a.png", data: "UE5H" } });
+});
+
+const permission = { id: 1, kind: "user", name: "Ben", email: "ben@example.com", teamId: null, permission: "viewer" };
+
+test("an admin shares a collection with a person or a team, and takes it back", async () => {
+  await openEditor({
+    "/api/v1/collections": { body: [collection()] },
+    "/api/v1/teams": { body: [{ id: 3, name: "Payments", role: "viewer" }] },
+    "/api/v1/collections/3/permissions": { body: [permission] },
+    "POST /api/v1/collections/3/permissions": { body: [permission, { id: 2, kind: "team", name: "Payments", email: null, teamId: 3, permission: "editor" }] },
+    "DELETE /api/v1/collections/3/permissions/1": { body: null },
+  });
+  await userEvent.click(await screen.findByRole("link", { name: "Manage Orders" }));
+  await userEvent.type(await screen.findByLabelText("Share with"), "ben@example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Share" }));
+  const posts = () => calls.filter((c) => c.path.endsWith("/permissions") && c.body).map((c) => c.body);
+  await vi.waitFor(() => expect(posts()).toEqual([{ email: "ben@example.com", permission: "viewer" }]));
+
+  await userEvent.selectOptions(await screen.findByLabelText("Person or team"), "Payments");
+  await userEvent.selectOptions(screen.getByLabelText("Permission for them"), "Editor");
+  await userEvent.click(screen.getByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(posts()[1]).toEqual({ teamId: 3, permission: "editor" }));
+
+  await userEvent.selectOptions(screen.getByLabelText("Permission of Ben"), "Admin");
+  await vi.waitFor(() => expect(posts()[2]).toEqual({ email: "ben@example.com", permission: "admin" }));
+  await userEvent.click(screen.getByRole("button", { name: "Stop sharing with Ben" }));
+  await vi.waitFor(() => expect(calls.some((c) => c.path === "/api/v1/collections/3/permissions/1")).toBe(true));
+});
+
+test("a viewer can fork a shared collection but not change it", async () => {
+  const source = collection({ ownerName: "Ben", access: "viewer", canEdit: false });
+  let forked = false;
+  await openEditor({
+    "/api/v1/collections": { get body() { return forked ? [source, collection({ id: 9, name: "My orders", forkedFromId: 3 })] : [source]; } } as Reply,
+    "POST /api/v1/collections/3/fork": { status: 201, get body() { forked = true; return { id: 9 }; } } as Reply,
+    "/api/v1/collections/9/permissions": { body: [] },
+  });
+  expect((await screen.findAllByText(/Ben/)).length).toBeGreaterThan(0);
+  await userEvent.click(screen.getByRole("link", { name: "Details of Orders" }));
+  expect(await screen.findByRole("heading", { name: "Orders" })).toBeTruthy();
+  for (const name of ["Add folder", "Share", "Delete collection"]) expect(screen.queryByRole("button", { name })).toBeNull();
+
+  const name = screen.getByLabelText<HTMLInputElement>("Name of the fork");
+  expect(name.value).toBe("Orders fork");
+  await userEvent.clear(name);
+  await userEvent.type(name, "My orders");
+  await userEvent.click(screen.getByRole("button", { name: "Fork" }));
+  expect(await screen.findByText(/Forked from Orders/)).toBeTruthy();
+  expect(calls.find((c) => c.path.endsWith("/fork"))!.body).toEqual({ name: "My orders", teamId: null });
+});
+
+test("a person can remove a collection that was shared with them from their list", async () => {
+  await openEditor({
+    "/api/v1/collections": { body: [collection({ ownerName: "Ben", access: "editor", canLeave: true })] },
+    "DELETE /api/v1/collections/3/permissions/me": { body: null },
+  });
+  await userEvent.click(await screen.findByRole("link", { name: "Manage Orders" }));
+  expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: "Leave collection" }));
+  await userEvent.click(screen.getByRole("button", { name: "Leave Orders" }));
+  await vi.waitFor(() => expect(window.location.pathname).toBe("/collections"));
 });

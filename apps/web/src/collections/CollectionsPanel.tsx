@@ -24,13 +24,11 @@ export function CollectionsPanel({ token, onOpen, openError }: Props) {
             <summary>
               <span className="tree-name">
                 {c.name}
-                {c.teamName && <span className="muted"> {c.teamName}</span>}
+                {(c.teamName ?? c.ownerName) && <span className="muted"> {c.teamName ?? c.ownerName}</span>}
               </span>
-              {c.canEdit && (
-                <NavLink to={`/collections/${c.id}`} aria-label={`Manage ${c.name}`}>
-                  Manage
-                </NavLink>
-              )}
+              <NavLink to={`/collections/${c.id}`} aria-label={c.canEdit ? `Manage ${c.name}` : `Details of ${c.name}`}>
+                {c.canEdit ? "Manage" : "Details"}
+              </NavLink>
             </summary>
             <Contents collection={c} folderId={null} onOpen={onOpen} />
           </details>

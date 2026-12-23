@@ -4,20 +4,22 @@ import { useNavigate } from "react-router";
 import { ConfirmButton } from "../layout/ConfirmButton";
 import { NameForm } from "../layout/NameForm";
 import { api, type Collection } from "../lib/api";
+import { ForkForm } from "./ForkForm";
+import { SharingSection } from "./SharingSection";
 import { collectionsKey, folderPaths, useCollections } from "./use-collections";
 
-/** Where a collection's folders and requests are renamed and deleted. */
+/** Where a collection is organized, shared and forked, as far as the person may. */
 export function CollectionView({ token, collectionId }: { token: string; collectionId: number }) {
   const collections = useCollections(token);
-  const collection = collections.data?.find((c) => c.id === collectionId && c.canEdit);
+  const collection = collections.data?.find((c) => c.id === collectionId);
   return (
     <main className="detail">
-      {collection ? <Manage token={token} collection={collection} /> : <p className="muted">{collections.isPending ? "Loading…" : "That collection does not exist, or you cannot change it."}</p>}
+      {collection ? <Details key={collectionId} token={token} collection={collection} source={collections.data?.find((c) => c.id === collection.forkedFromId)} /> : <p className="muted">{collections.isPending ? "Loading…" : "That collection does not exist or is not shared with you."}</p>}
     </main>
   );
 }
 
-function Manage({ token, collection }: { token: string; collection: Collection }) {
+function Details({ token, collection, source }: { token: string; collection: Collection; source: Collection | undefined }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const change = useMutation({
@@ -25,16 +27,63 @@ function Manage({ token, collection }: { token: string; collection: Collection }
     onSuccess: () => queryClient.invalidateQueries({ queryKey: collectionsKey }),
   });
   const busy = change.isPending;
+  const owner = collection.teamName ?? collection.ownerName;
+  const leaveAfter = (action: () => Promise<unknown>) =>
+    change.mutate(async () => {
+      await action();
+      await navigate("/collections");
+    });
+
+  return (
+    <>
+      {collection.canEdit ? (
+        <NameForm key={collection.name} label="Collection name" name={collection.name} busy={busy} onRename={(name) => change.mutate(() => api.renameCollection(token, collection.id, name))} />
+      ) : (
+        <h1>{collection.name}</h1>
+      )}
+      {owner && <p className="muted">Belongs to {owner}</p>}
+      {source && <p className="muted">Forked from {source.name}</p>}
+      {change.isError && <p role="alert">{change.error.message}</p>}
+
+      {collection.canEdit && <Contents token={token} collection={collection} busy={busy} change={change.mutateAsync} />}
+      {collection.access === "admin" && <SharingSection token={token} collection={collection} busy={busy} change={change.mutateAsync} />}
+      <ForkForm token={token} collection={collection} />
+
+      <div className="detail-actions">
+        {collection.access === "admin" && (
+          <ConfirmButton
+            label="Delete collection"
+            confirmLabel={`Delete ${collection.name}`}
+            disabled={busy}
+            onConfirm={() => leaveAfter(() => api.deleteCollection(token, collection.id))}
+          />
+        )}
+        {collection.canLeave && (
+          <ConfirmButton
+            label="Leave collection"
+            confirmLabel={`Leave ${collection.name}`}
+            disabled={busy}
+            onConfirm={() => leaveAfter(() => api.revokePermission(token, collection.id, "me"))}
+          />
+        )}
+      </div>
+    </>
+  );
+}
+
+type ContentsProps = { token: string; collection: Collection; busy: boolean; change: (action: () => Promise<unknown>) => Promise<unknown> };
+
+/** The folders and requests, to rename and delete. */
+function Contents({ token, collection, busy, change }: ContentsProps) {
+  // The view around this shows a failure.
+  const run = (action: () => Promise<unknown>) => void change(action).catch(() => {});
   const folders = folderPaths(collection);
   const pathOf = (folderId: number | null) => folders.find((f) => f.id === folderId)?.path;
 
   return (
     <>
-      <NameForm key={collection.name} label="Collection name" name={collection.name} busy={busy} onRename={(name) => change.mutate(() => api.renameCollection(token, collection.id, name))} />
-      {change.isError && <p role="alert">{change.error.message}</p>}
-
       <h2>Folders</h2>
-      <AddFolder folders={folders} busy={busy} onAdd={(name, parentId) => change.mutateAsync(() => api.addFolder(token, collection.id, name, parentId))} />
+      <AddFolder folders={folders} busy={busy} onAdd={(name, parentId) => change(() => api.addFolder(token, collection.id, name, parentId))} />
       {collection.folders.length > 0 && (
         <table className="members">
           <tbody>
@@ -43,11 +92,11 @@ function Manage({ token, collection }: { token: string; collection: Collection }
               return (
                 <tr key={id}>
                   <td>
-                    <NameForm key={name} label={`Name of folder ${path}`} name={name} busy={busy} onRename={(next) => change.mutate(() => api.renameFolder(token, id, next))} />
+                    <NameForm key={name} label={`Name of folder ${path}`} name={name} busy={busy} onRename={(next) => run(() => api.renameFolder(token, id, next))} />
                     {path !== name && <div className="muted">{path}</div>}
                   </td>
                   <td>
-                    <ConfirmButton label="Delete" confirmLabel="Delete with contents" disabled={busy} onConfirm={() => change.mutate(() => api.deleteFolder(token, id))} />
+                    <ConfirmButton label="Delete" confirmLabel="Delete with contents" disabled={busy} onConfirm={() => run(() => api.deleteFolder(token, id))} />
                   </td>
                 </tr>
               );
@@ -63,33 +112,19 @@ function Manage({ token, collection }: { token: string; collection: Collection }
           {collection.requests.map((r) => (
             <tr key={r.id}>
               <td>
-                <NameForm key={r.name} label={`Name of request ${r.name}`} name={r.name} busy={busy} onRename={(next) => change.mutate(() => api.renameRequest(token, r.id, next))} />
+                <NameForm key={r.name} label={`Name of request ${r.name}`} name={r.name} busy={busy} onRename={(next) => run(() => api.renameRequest(token, r.id, next))} />
                 <div className="muted">
                   {r.method}
                   {r.folderId !== null && ` in ${pathOf(r.folderId)}`}, version {r.version}
                 </div>
               </td>
               <td>
-                <ConfirmButton label="Delete" confirmLabel="Delete all versions" disabled={busy} onConfirm={() => change.mutate(() => api.deleteRequest(token, r.id))} />
+                <ConfirmButton label="Delete" confirmLabel="Delete all versions" disabled={busy} onConfirm={() => run(() => api.deleteRequest(token, r.id))} />
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-
-      <div className="detail-actions">
-        <ConfirmButton
-          label="Delete collection"
-          confirmLabel={`Delete ${collection.name}`}
-          disabled={busy}
-          onConfirm={() =>
-            change.mutate(async () => {
-              await api.deleteCollection(token, collection.id);
-              await navigate("/collections");
-            })
-          }
-        />
-      </div>
     </>
   );
 }

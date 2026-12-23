@@ -26,7 +26,8 @@ export function SaveForm({ token, tab, onSaved, onClose }: Props) {
   const places = (collections.data ?? [])
     .filter((c) => c.canEdit)
     .flatMap((c) => {
-      const title = c.teamName ? `${c.teamName}: ${c.name}` : c.name;
+      const owner = c.teamName ?? c.ownerName;
+      const title = owner ? `${owner}: ${c.name}` : c.name;
       return [
         { value: `${c.id}`, label: title },
         ...folderPaths(c).map((f) => ({ value: `${c.id}/${f.id}`, label: `${title} / ${f.path}` })),
