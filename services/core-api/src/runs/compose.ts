@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { ApiError } from "../errors.js";
 
 const pair = z.object({ key: z.string().min(1), value: z.string() });
+
+const activeId = z.number().int().nullable().default(null);
 
 /** A request as edited in the web app, with auth and body still in structured form. */
 export const runRequest = z.object({
@@ -20,6 +21,7 @@ export const runRequest = z.object({
     z.object({ type: z.literal("raw"), content: z.string() }),
     z.object({ type: z.literal("urlencoded"), fields: z.array(pair) }),
   ]),
+  environments: z.object({ personalId: activeId, teamId: activeId }).prefault({}),
 });
 export type RunRequest = z.infer<typeof runRequest>;
 
@@ -28,8 +30,6 @@ export type WireRequest = { method: string; url: string; headers: Header[]; body
 
 /** Turns the structured request into exactly what goes over the wire. Headers the user typed always win. */
 export function compose(request: RunRequest): WireRequest {
-  rejectVariables(request.url);
-
   const { method, auth } = request;
   let url = request.url;
   const headers = [...request.headers];
@@ -69,11 +69,4 @@ function addQuery(url: string, key: string, value: string) {
   const [base = "", ...fragment] = url.split("#");
   const query = `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
   return [`${base}${base.includes("?") ? "&" : "?"}${query}`, ...fragment].join("#");
-}
-
-function rejectVariables(url: string) {
-  const names = [...url.matchAll(/\{\{([^{}]+)\}\}/g)].map((m) => m[1]!.trim());
-  if (names.length) {
-    throw new ApiError(400, "unresolved_variables", `The URL uses variables that have no value: ${names.join(", ")}. Environments are not available yet.`);
-  }
 }

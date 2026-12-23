@@ -1,10 +1,10 @@
-import type { RunRequest } from "../lib/api";
+import type { ActiveEnvironments, RunRequest } from "../lib/api";
 import type { Param } from "./query";
 import type { AuthDraft, BodyDraft, RequestDraft } from "./tabs";
 
 /** What to send for a draft. Params are already part of the URL. */
-export function toRunRequest({ method, url, headers, auth, body }: RequestDraft): RunRequest {
-  return { method, url, headers: activeRows(headers), auth: toAuth(auth), body: toBody(body) };
+export function toRunRequest({ method, url, headers, auth, body }: RequestDraft, environments: ActiveEnvironments): RunRequest {
+  return { method, url, headers: activeRows(headers), auth: toAuth(auth), body: toBody(body), environments };
 }
 
 function activeRows(rows: Param[]) {

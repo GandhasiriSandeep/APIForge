@@ -17,6 +17,8 @@ export type RunRequest = {
     | { type: "bearer"; token: string }
     | { type: "basic"; username: string; password: string }
     | { type: "apikey"; key: string; value: string; in: "header" | "query" };
+  /** The active environments. The global one always applies. */
+  environments: ActiveEnvironments;
   body: { type: "none" } | { type: "json" | "raw"; content: string } | { type: "urlencoded"; fields: Pair[] };
 };
 export type RunResponse = {
@@ -33,6 +35,22 @@ export type RunResponse = {
 };
 export type RunResult = RunResponse | { outcome: "error"; code: string; message: string; timeMs: number };
 
+export type ActiveEnvironments = { personalId: number | null; teamId: number | null };
+export type Environment = {
+  id: number;
+  name: string;
+  scope: "personal" | "team" | "global";
+  teamId: number | null;
+  teamName: string | null;
+  canEdit: boolean;
+  /** `value` is null for a secret, which the server never sends back. */
+  variables: { id: number; key: string; value: string | null; isSecret: boolean }[];
+};
+export type NewEnvironment = { name: string } & ({ scope: "personal" | "global" } | { scope: "team"; teamId: number });
+/** Leaving out `value` keeps the stored value of the secret with that `id`. */
+export type EnvironmentContent = { name: string; variables: { id?: number; key: string; value?: string; isSecret: boolean }[] };
+export type Team = { id: number; name: string; role: "owner" | "admin" | "member" | "viewer" };
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -42,13 +60,15 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(path: string, token?: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+type Options = { token?: string; method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; signal?: AbortSignal };
+
+async function call<T>(path: string, { token, body, signal, method = body === undefined ? "GET" : "POST" }: Options = {}): Promise<T> {
   const headers: Record<string, string> = {};
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers["content-type"] = "application/json";
 
   const res = await fetch(`/api/v1${path}`, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
@@ -61,7 +81,14 @@ async function call<T>(path: string, token?: string, body?: unknown, signal?: Ab
 
 export const api = {
   config: () => call<PublicConfig>("/config"),
-  me: (token: string) => call<User>("/me", token),
-  devToken: (email: string) => call<{ token: string }>("/dev/token", undefined, { email }),
-  run: (token: string, request: RunRequest, signal: AbortSignal) => call<RunResult>("/runs", token, request, signal),
+  devToken: (email: string) => call<{ token: string }>("/dev/token", { body: { email } }),
+  me: (token: string) => call<User>("/me", { token }),
+  teams: (token: string) => call<Team[]>("/teams", { token }),
+  run: (token: string, body: RunRequest, signal: AbortSignal) => call<RunResult>("/runs", { token, body, signal }),
+
+  environments: (token: string) => call<Environment[]>("/environments", { token }),
+  createEnvironment: (token: string, body: NewEnvironment) => call<Environment>("/environments", { token, body }),
+  saveEnvironment: (token: string, id: number, body: EnvironmentContent) =>
+    call<Environment>(`/environments/${id}`, { token, method: "PUT", body }),
+  deleteEnvironment: (token: string, id: number) => call<null>(`/environments/${id}`, { token, method: "DELETE" }),
 };

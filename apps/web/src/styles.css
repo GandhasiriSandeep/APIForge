@@ -16,6 +16,7 @@
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
+[hidden] { display: none !important; }
 h1 { font-size: 20px; margin: 0; }
 h2 { font-size: 14px; margin: 0 0 8px; }
 p { margin: 0 0 8px; }
@@ -42,14 +43,29 @@ button { background: none; border: 0; cursor: pointer; }
 
 .workspace { height: 100dvh; display: grid; grid-template: "top top top" 44px "rail side main" minmax(0, 1fr) / 88px 260px minmax(0, 1fr); }
 .topbar { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--bg-side); }
-.topbar-user { margin-left: auto; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker { display: flex; gap: 6px; margin-left: auto; min-width: 0; }
+.picker select { max-width: 230px; min-width: 0; padding: 4px 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.topbar-user { margin-left: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rail { grid-area: rail; display: flex; flex-direction: column; gap: 2px; padding: 6px; border-right: 1px solid var(--line); background: var(--bg-side); }
 .rail a { display: grid; justify-items: center; gap: 4px; padding: 9px 2px; border-radius: 6px; font-size: 11px; color: var(--muted); text-decoration: none; }
 .rail a:hover { background: var(--bg-hover); }
 .rail a.active { background: var(--bg-hover); color: var(--accent); font-weight: 600; }
 .sidebar { grid-area: side; padding: 14px; border-right: 1px solid var(--line); overflow: auto; }
 
-.editor { grid-area: main; display: grid; grid-template: auto auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr); }
+.sidebar h3 { margin: 16px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.env-list { margin: 0; padding: 0; list-style: none; }
+.env-list a { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; margin: 0 -8px; border-radius: 5px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.env-list a:hover, .env-list a.active { background: var(--bg-hover); }
+.new-env { display: grid; gap: 8px; margin-bottom: 16px; }
+.new-env label { font-weight: 600; }
+.new-env input, .new-env select { width: 100%; padding: 6px 9px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+
+.env-editor { grid-area: main; overflow: auto; padding: 16px; }
+.env-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.env-title input { flex: 1; min-width: 140px; padding: 6px 9px; font-size: 16px; font-weight: 600; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+table.params :is(th, td).secret { width: 64px; text-align: center; }
+
+.editor { grid-area: main; display: grid; grid-template: auto auto auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr); }
 .request-tabs { display: flex; align-items: center; min-width: 0; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--bg-side); }
 .request-tab { display: flex; align-items: center; flex: 0 1 220px; min-width: 130px; padding-right: 6px; border-right: 1px solid var(--line); box-shadow: inset 0 2px transparent; }
 .request-tab[data-active="true"] { background: var(--bg); box-shadow: inset 0 2px var(--accent); }
@@ -67,6 +83,10 @@ button { background: none; border: 0; cursor: pointer; }
 .urlbar { display: flex; gap: 8px; padding: 12px; }
 .urlbar select, .urlbar input { padding: 8px 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 .urlbar input { flex: 1; min-width: 0; font-family: var(--mono); font-size: 13px; }
+
+.variables { display: flex; flex-wrap: wrap; gap: 4px 8px; max-height: 62px; overflow: auto; margin: 0; padding: 0 12px; list-style: none; font: 12px/1.5 var(--mono); }
+.variables li { padding: 1px 8px; border-radius: 4px; background: var(--bg-hover); color: light-dark(#1a7a48, #6fd39c); overflow-wrap: anywhere; }
+.variables li[data-missing="true"] { color: light-dark(#97600a, #f0bd62); }
 
 .request-details { overflow: auto; padding: 0 12px 12px; display: flex; flex-direction: column; }
 .panes { display: flex; gap: 4px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }

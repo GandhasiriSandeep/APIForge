@@ -1,5 +1,7 @@
 import { useReducer, useState } from "react";
 import { CloseIcon, PlusIcon } from "../layout/icons";
+import { VariablesUsed } from "../environments/VariablesUsed";
+import type { ActiveEnvironments, Environment } from "../lib/api";
 import { ResponseView } from "../response/ResponseView";
 import { AuthPane } from "./AuthPane";
 import { BodyPane } from "./BodyPane";
@@ -10,7 +12,15 @@ import { useRuns } from "./use-runs";
 
 const PANES = ["Params", "Auth", "Headers", "Body"] as const;
 
-export function RequestEditor({ token }: { token: string }) {
+type Props = {
+  token: string;
+  /** Hidden rather than removed while something else is open, so that nothing typed is lost. */
+  hidden: boolean;
+  environments: Environment[];
+  active: ActiveEnvironments;
+};
+
+export function RequestEditor({ token, hidden, environments, active }: Props) {
   const [{ tabs, activeId }, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
   const [pane, setPane] = useState<(typeof PANES)[number]>("Params");
   const request = tabs.find((t) => t.id === activeId)!;
@@ -20,7 +30,7 @@ export function RequestEditor({ token }: { token: string }) {
   const counts = { Params: request.params.length, Headers: request.headers.length, Auth: 0, Body: 0 };
 
   return (
-    <main className="editor">
+    <main className="editor" hidden={hidden}>
       <div className="request-tabs">
         {tabs.map((tab) => {
           const title = tab.url || "Untitled request";
@@ -51,7 +61,7 @@ export function RequestEditor({ token }: { token: string }) {
         className="urlbar"
         onSubmit={(e) => {
           e.preventDefault();
-          if (request.url.trim()) void send(activeId, toRunRequest(request));
+          if (request.url.trim()) void send(activeId, toRunRequest(request, active));
         }}
       >
         <select className="method" data-method={request.method} aria-label="Method" value={request.method} onChange={(e) => edit({ method: e.target.value as Method })}>
@@ -70,6 +80,7 @@ export function RequestEditor({ token }: { token: string }) {
           </button>
         )}
       </form>
+      <VariablesUsed draft={request} environments={environments} active={active} />
 
       <section className="request-details" aria-label="Request">
         <div className="panes">

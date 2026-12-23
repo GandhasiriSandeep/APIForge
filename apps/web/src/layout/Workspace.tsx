@@ -1,22 +1,35 @@
-import { Navigate, NavLink, Route, Routes } from "react-router";
+import { useState } from "react";
+import { Navigate, NavLink, Route, Routes, useMatch } from "react-router";
+import { EnvironmentEditor, type EnvironmentDraft } from "../environments/EnvironmentEditor";
+import { EnvironmentPicker } from "../environments/EnvironmentPicker";
+import { EnvironmentsPanel } from "../environments/EnvironmentsPanel";
+import { useActiveEnvironments, useEnvironments } from "../environments/use-environments";
 import type { User } from "../lib/api";
 import { RequestEditor } from "../requests/RequestEditor";
 import { CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
 
 const SECTIONS = [
   { path: "/collections", name: "Collections", Icon: CollectionsIcon, about: "Saved requests, grouped in folders and shared with your team." },
-  { path: "/environments", name: "Environments", Icon: EnvironmentsIcon, about: "Sets of variables for development, staging and production." },
+  { path: "/environments", name: "Environments", Icon: EnvironmentsIcon },
   { path: "/history", name: "History", Icon: HistoryIcon, about: "The requests you sent in the last 30 days." },
   { path: "/teams", name: "Teams", Icon: TeamsIcon, about: "The people you share collections and environments with." },
   { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon, about: "Collections that other teams have made public." },
 ];
 
 export function Workspace({ user, token, onSignOut }: { user: User; token: string; onSignOut: () => void }) {
+  const environments = useEnvironments(token);
+  const list = environments.data ?? [];
+  const [active, setActive] = useActiveEnvironments(user.id, list);
+  const [drafts, setDrafts] = useState<Record<number, EnvironmentDraft | undefined>>({});
+  const openId = Number(useMatch("/environments/:id")?.params.id);
+  const open = list.find((e) => e.id === openId);
+
   return (
     <div className="workspace">
       <header className="topbar">
         <Logo size={22} />
         <strong>APIForge</strong>
+        <EnvironmentPicker environments={list} active={active} onChange={setActive} />
         <span className="topbar-user" title={user.email}>
           {user.displayName ?? user.email}
         </span>
@@ -34,7 +47,11 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
       </nav>
       <aside className="sidebar">
         <Routes>
-          {SECTIONS.map(({ path, name, about }) => (
+          <Route
+            path="/environments/*"
+            element={<EnvironmentsPanel token={token} user={user} environments={environments} hasDraft={(id) => drafts[id] !== undefined} />}
+          />
+          {SECTIONS.filter((s) => s.about).map(({ path, name, about }) => (
             <Route
               key={path}
               path={path}
@@ -50,8 +67,16 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
           <Route path="*" element={<Navigate to="/collections" replace />} />
         </Routes>
       </aside>
-      {/* Outside the routes, so switching section never loses an open request. */}
-      <RequestEditor token={token} />
+      {open && (
+        <EnvironmentEditor
+          key={open.id}
+          token={token}
+          environment={open}
+          draft={drafts[open.id]}
+          onDraft={(draft) => setDrafts((all) => ({ ...all, [open.id]: draft }))}
+        />
+      )}
+      <RequestEditor token={token} hidden={open !== undefined} environments={list} active={active} />
     </div>
   );
 }

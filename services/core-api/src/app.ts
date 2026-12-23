@@ -7,7 +7,11 @@ import { z } from "zod";
 import type { IssueDevToken } from "./auth/dev.js";
 import type { VerifyToken } from "./auth/identity.js";
 import { requireUser } from "./auth/require-user.js";
+import { createEnvironments } from "./environments/environments.js";
+import { environmentRoutes } from "./environments/routes.js";
+import type { SecretBox } from "./environments/secret-box.js";
 import { runHandler } from "./runs/runs.js";
+import { listTeams } from "./teams/teams.js";
 import { errorHandler, notFound } from "./errors.js";
 
 export type AppDeps = {
@@ -19,9 +23,10 @@ export type AppDeps = {
   /** Only given in dev mode. Without it the dev sign-in endpoint does not exist. */
   issueDevToken?: IssueDevToken;
   runnerUrl: string;
+  secrets: SecretBox;
 };
 
-export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl }: AppDeps) {
+export function createApp({ pool, logger, verify, publicConfig, issueDevToken, runnerUrl, secrets }: AppDeps) {
   const app = express();
   app.use(helmet());
   app.use(
@@ -56,7 +61,12 @@ export function createApp({ pool, logger, verify, publicConfig, issueDevToken, r
   api.get("/me", (_req, res) => {
     res.json(res.locals.user);
   });
-  api.post("/runs", runHandler(runnerUrl));
+  api.get("/teams", async (_req, res) => {
+    res.json(await listTeams(pool, res.locals.user));
+  });
+  const environments = createEnvironments(pool, secrets);
+  api.use("/environments", environmentRoutes(environments));
+  api.post("/runs", runHandler({ pool, environments, runnerUrl }));
   app.use("/api/v1", requireUser(pool, verify), api);
 
   app.use(notFound);

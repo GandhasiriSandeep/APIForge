@@ -17,6 +17,7 @@ export type Config = {
   logLevel: string;
   databaseUrl: string;
   runnerUrl: string;
+  encryptionKey: string;
   auth: SsoAuthConfig | DevAuthConfig;
 };
 
@@ -26,6 +27,7 @@ const common = z.object({
   LOG_LEVEL: z.string().default("info"),
   DATABASE_URL: z.string(),
   RUNNER_URL: z.url(),
+  ENCRYPTION_KEY: z.string(),
 });
 
 const devSchema = common.extend({
@@ -54,7 +56,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   if (!parsed.success) throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`);
   const e = parsed.data;
 
-  return { port: e.PORT, logLevel: e.LOG_LEVEL, databaseUrl: e.DATABASE_URL, runnerUrl: e.RUNNER_URL, auth: authConfig(e) };
+  return { port: e.PORT, logLevel: e.LOG_LEVEL, databaseUrl: e.DATABASE_URL, runnerUrl: e.RUNNER_URL, encryptionKey: e.ENCRYPTION_KEY, auth: authConfig(e) };
 }
 
 function authConfig(e: z.infer<typeof schema>): Config["auth"] {

@@ -7,9 +7,11 @@ import { afterAll, afterEach, beforeAll, expect, test } from "vitest";
 import { createApp } from "../src/app.js";
 import { createDevAuth } from "../src/auth/dev.js";
 import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
+import { createSecretBox } from "../src/environments/secret-box.js";
 import { createTestDatabase } from "./db.js";
 
 const dev = createDevAuth();
+const secrets = createSecretBox(Buffer.alloc(32).toString("base64"));
 let db: Awaited<ReturnType<typeof createTestDatabase>>;
 let pool: Pool;
 let token: string;
@@ -36,7 +38,7 @@ async function appWithRunner(handler: RequestListener) {
   return app(`http://127.0.0.1:${(runner.address() as AddressInfo).port}`);
 }
 const app = (runnerUrl: string) =>
-  createApp({ pool, logger: pino({ level: "silent" }), verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl });
+  createApp({ pool, logger: pino({ level: "silent" }), verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl, secrets });
 const body = { method: "GET", url: "https://x.test/", headers: [], auth: { type: "bearer", token: "t" }, body: { type: "none" } };
 
 test("sends the composed request to the runner and returns its answer", async () => {

@@ -1,7 +1,8 @@
 import { expect, test } from "vitest";
 import { compose, type RunRequest } from "../src/runs/compose.js";
 
-const base: RunRequest = { method: "POST", url: "https://x.test/a", headers: [], auth: { type: "none" }, body: { type: "none" } };
+const base: RunRequest = { method: "POST", url: "https://x.test/a", headers: [], auth: { type: "none" }, body: { type: "none" },
+  environments: { personalId: null, teamId: null } };
 const h = (key: string, value: string) => ({ key, value });
 
 test("a plain request passes through unchanged", () => {
@@ -40,8 +41,4 @@ test("an API key goes in a header or in the query string", () => {
   expect(compose({ ...base, auth: { ...key, key: "X-Key", in: "header" } }).headers).toEqual([h("X-Key", "a&b")]);
   expect(compose({ ...base, auth: { ...key, in: "query" } }).url).toBe("https://x.test/a?api%20key=a%26b");
   expect(compose({ ...base, url: "https://x.test/a?p=1#top", auth: { ...key, in: "query" } }).url).toBe("https://x.test/a?p=1&api%20key=a%26b#top");
-});
-
-test("a variable in the URL is reported instead of being sent as text", () => {
-  expect(() => compose({ ...base, url: "{{baseUrl}}/a/{{ id }}" })).toThrow(/baseUrl, id/);
 });

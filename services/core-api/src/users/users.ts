@@ -1,5 +1,6 @@
 import type { Pool, RowDataPacket } from "mysql2/promise";
 import type { Identity } from "../auth/identity.js";
+import { isDuplicateKey } from "../db/errors.js";
 import { ApiError } from "../errors.js";
 
 export type User = {
@@ -68,8 +69,4 @@ async function findBySsoId(pool: Pool, ssoId: string): Promise<User | null> {
     avatarUrl: row.avatar_url,
     isPlatformAdmin: Boolean(row.is_platform_admin),
   };
-}
-
-function isDuplicateKey(err: unknown) {
-  return err instanceof Error && "code" in err && err.code === "ER_DUP_ENTRY";
 }

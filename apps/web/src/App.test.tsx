@@ -3,13 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { App } from "./App";
 
 type Reply = { status?: number; body: unknown } | "never";
-let calls: { path: string; authorization: string | null }[];
+let calls: { path: string; authorization: string | null; body?: any }[];
 
 function serve(routes: Record<string, Reply>) {
   calls = [];
   vi.stubGlobal("fetch", async (input: string, init?: RequestInit) => {
-    calls.push({ path: input, authorization: new Headers(init?.headers).get("authorization") });
-    const reply = routes[input];
+    const authorization = new Headers(init?.headers).get("authorization");
+    calls.push({ path: input, authorization, ...(init?.body ? { body: JSON.parse(init.body as string) } : {}) });
+    const reply = routes[`${init?.method} ${input}`] ?? routes[input] ?? (input === "/api/v1/environments" || input === "/api/v1/teams" ? { body: [] } : undefined);
     if (!reply) throw new Error(`Unexpected request to ${input}`);
     if (reply === "never") {
       return new Promise((_, reject) => init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason)));
@@ -24,6 +25,7 @@ const unauthenticated = { status: 401, body: { error: { code: "unauthenticated",
 
 beforeEach(() => {
   sessionStorage.clear();
+  localStorage.clear();
   window.history.replaceState(null, "", "/");
 });
 afterEach(() => {
@@ -38,7 +40,7 @@ test("signing in on a dev server opens the workspace", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
   expect(await screen.findByLabelText("Request URL")).toBeTruthy();
-  expect(calls.at(-1)).toEqual({ path: "/api/v1/me", authorization: "Bearer t1" });
+  expect(calls).toContainEqual({ path: "/api/v1/me", authorization: "Bearer t1" });
 });
 
 test("SSO sign-in links to the provider and asks to come back here", async () => {
@@ -154,4 +156,89 @@ test("each tab keeps its own response", async () => {
   expect(screen.queryByText("201 Created")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: /^GET https/ }));
   expect(screen.getByText("201 Created")).toBeTruthy();
+});
+
+const environment = (over: object) => ({ id: 1, name: "Mine", scope: "personal", teamId: null, teamName: null, canEdit: true, variables: [], ...over });
+const mine = environment({ variables: [{ id: 10, key: "host", value: "x.test", isSecret: false }, { id: 11, key: "token", value: null, isSecret: true }] });
+
+test("the chosen environment is sent, shown and remembered", async () => {
+  const routes = { "/api/v1/environments": { body: [mine] }, "/api/v1/runs": { body: answer } };
+  await openEditor(routes);
+  await userEvent.clear(screen.getByLabelText("Request URL"));
+  await userEvent.click(screen.getByLabelText("Request URL"));
+  await userEvent.paste("{{host}}/{{token}}/{{nope}}");
+  const used = screen.getByRole("list", { name: "Variables used" });
+  expect(used.textContent).toContain("host has no value");
+
+  await userEvent.selectOptions(await screen.findByLabelText("Personal environment"), "Mine");
+  expect(used.textContent).toContain("host = x.test");
+  expect(used.textContent).toContain("token = ••••••••");
+  expect(used.textContent).toContain("nope has no value");
+  await userEvent.click(screen.getByRole("button", { name: "Send" }));
+  await screen.findByText("201 Created");
+  expect(calls.at(-1)!.body.environments).toEqual({ personalId: 1, teamId: null });
+
+  cleanup();
+  await openEditor(routes);
+  expect((await screen.findByLabelText<HTMLSelectElement>("Personal environment")).value).toBe("1");
+});
+
+test("editing keeps a stored secret unless a new value is typed", async () => {
+  await openEditor({ "/api/v1/environments": { body: [mine] }, "PUT /api/v1/environments/1": { body: { ...mine, name: "Mine 2" } } });
+  await userEvent.click(screen.getByRole("link", { name: "Environments" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Mine" }));
+  await userEvent.type(screen.getByLabelText("Environment name"), " 2");
+  await userEvent.type(screen.getByLabelText("Variable 3 key"), "new");
+  await userEvent.type(screen.getByLabelText("Variable 3 value"), "v");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByRole("link", { name: "Mine 2" })).toBeTruthy();
+  expect(calls.find((c) => c.body?.variables)!.body).toEqual({
+    name: "Mine 2",
+    variables: [
+      { id: 10, key: "host", value: "x.test", isSecret: false },
+      { id: 11, key: "token", isSecret: true },
+      { key: "new", value: "v", isSecret: false },
+    ],
+  });
+});
+
+test("unsaved changes and the open request survive moving around", async () => {
+  await openEditor({ "/api/v1/environments": { body: [mine] } });
+  await userEvent.click(screen.getByRole("link", { name: "Environments" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Mine" }));
+  await userEvent.type(screen.getByLabelText("Variable 1 value"), "2");
+  await userEvent.click(screen.getByRole("link", { name: "History" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe("https://x.test");
+  await userEvent.click(screen.getByRole("link", { name: "Environments" }));
+  await userEvent.click(await screen.findByRole("link", { name: /^Mine/ }));
+  expect(screen.getByLabelText<HTMLInputElement>("Variable 1 value").value).toBe("x.test2");
+});
+
+test("creates an environment and opens it", async () => {
+  await openEditor({ "POST /api/v1/environments": { status: 201, body: environment({ id: 5, name: "Staging" }) } });
+  await userEvent.click(screen.getByRole("link", { name: "Environments" }));
+  await userEvent.type(await screen.findByLabelText("New environment"), "Staging");
+  await userEvent.click(screen.getByRole("button", { name: "Create" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Environment name")).value).toBe("Staging");
+  expect(calls.find((c) => c.body?.scope)!.body).toEqual({ name: "Staging", scope: "personal" });
+});
+
+test("deleting asks first", async () => {
+  await openEditor({ "/api/v1/environments": { body: [mine] }, "DELETE /api/v1/environments/1": { status: 200, body: null } });
+  await userEvent.click(screen.getByRole("link", { name: "Environments" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Mine" }));
+  await userEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(screen.getByLabelText("Environment name")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Delete for good" }));
+  expect(await screen.findByLabelText("Request URL")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "Mine" })).toBeNull();
+});
+
+test("an environment that may not be changed is read-only", async () => {
+  await openEditor({ "/api/v1/environments": { body: [environment({ scope: "team", teamName: "Payments", canEdit: false, variables: mine.variables })] } });
+  await userEvent.click(screen.getByRole("link", { name: "Environments" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Mine" }));
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("Variable 1 value").disabled).toBe(true);
+  expect(screen.queryByLabelText("Variable 3 key")).toBeNull();
 });
