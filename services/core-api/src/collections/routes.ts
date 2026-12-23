@@ -1,16 +1,20 @@
 import { Router } from "express";
 import { z } from "zod";
-import { named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
+import { importedFile, named, newCollection, newFolder, newRequest, newVersion, type Collections } from "./collections.js";
+import { newComment, type Versions } from "./versions.js";
 
 const id = z.coerce.number().int();
 
-export function collectionRoutes(collections: Collections) {
+export function collectionRoutes(collections: Collections, versions: Versions) {
   const router = Router();
   router.get("/collections", async (_req, res) => {
     res.json(await collections.tree(res.locals.user));
   });
   router.post("/collections", async (req, res) => {
     res.status(201).json(await collections.create(res.locals.user, newCollection.parse(req.body)));
+  });
+  router.post("/collections/import", async (req, res) => {
+    res.status(201).json(await collections.importPostman(res.locals.user, importedFile.parse(req.body)));
   });
   router.patch("/collections/:id", async (req, res) => {
     await collections.rename(res.locals.user, id.parse(req.params.id), named.parse(req.body).name);
@@ -41,6 +45,20 @@ export function collectionRoutes(collections: Collections) {
   });
   router.post("/requests/:id/versions", async (req, res) => {
     res.status(201).json(await collections.addVersion(res.locals.user, id.parse(req.params.id), newVersion.parse(req.body)));
+  });
+  router.get("/requests/:id/versions", async (req, res) => {
+    res.json(await versions.list(res.locals.user, id.parse(req.params.id)));
+  });
+  router.get("/requests/:id/versions/:number", async (req, res) => {
+    res.json(await versions.get(res.locals.user, id.parse(req.params.id), id.parse(req.params.number)));
+  });
+  router.post("/requests/:id/versions/:number/comments", async (req, res) => {
+    const { body } = newComment.parse(req.body);
+    res.status(201).json(await versions.addComment(res.locals.user, id.parse(req.params.id), id.parse(req.params.number), body));
+  });
+  router.delete("/requests/:id/versions/:number/comments/:commentId", async (req, res) => {
+    await versions.removeComment(res.locals.user, id.parse(req.params.id), id.parse(req.params.number), id.parse(req.params.commentId));
+    res.status(204).end();
   });
   router.patch("/requests/:id", async (req, res) => {
     await collections.renameRequest(res.locals.user, id.parse(req.params.id), named.parse(req.body).name);

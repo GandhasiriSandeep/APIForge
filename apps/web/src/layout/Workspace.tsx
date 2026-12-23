@@ -8,7 +8,8 @@ import { useActiveEnvironments, useEnvironments } from "../environments/use-envi
 import { CollectionsPanel } from "../collections/CollectionsPanel";
 import { CollectionView } from "../collections/CollectionView";
 import { baselineOf, fromContent } from "../collections/content";
-import { api, type User } from "../lib/api";
+import { VersionsView } from "../collections/VersionsView";
+import { api, type RequestContent, type User } from "../lib/api";
 import { RequestEditor } from "../requests/RequestEditor";
 import { initialTabs, savedAs, tabsReducer } from "../requests/tabs";
 import { TeamsPanel } from "../teams/TeamsPanel";
@@ -31,6 +32,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const openId = Number(useMatch("/environments/:id")?.params.id);
   const teamId = Number(useMatch("/teams/:id")?.params.id);
   const collectionId = Number(useMatch("/collections/:id")?.params.id);
+  const versionsOf = Number(useMatch("/collections/requests/:id/versions")?.params.id);
   const open = list.find((e) => e.id === openId);
 
   const [tabs, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
@@ -40,6 +42,15 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
     onSuccess: (request) => {
       const draft = fromContent(request.content);
       dispatch({ type: "openSaved", saved: savedAs(request, baselineOf(draft)), draft });
+      void navigate("/collections");
+    },
+  });
+  const openVersion = useMutation({
+    mutationFn: async (content: RequestContent) => ({ content, latest: await api.request(token, versionsOf) }),
+    onSuccess: ({ content, latest }) => {
+      // Measured against the latest version, so an earlier one shows as unsaved changes.
+      const saved = savedAs(latest, baselineOf(fromContent(latest.content)));
+      dispatch({ type: "openVersion", saved, draft: fromContent(content) });
       void navigate("/collections");
     },
   });
@@ -103,7 +114,25 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
       )}
       {teamId > 0 && <TeamView key={teamId} token={token} teamId={teamId} userId={user.id} />}
       {collectionId > 0 && <CollectionView key={collectionId} token={token} collectionId={collectionId} />}
-      <RequestEditor token={token} tabs={tabs} dispatch={dispatch} hidden={open !== undefined || teamId > 0 || collectionId > 0} environments={list} active={active} />
+      {versionsOf > 0 && (
+        <VersionsView
+          key={versionsOf}
+          token={token}
+          requestId={versionsOf}
+          onOpenVersion={openVersion.mutate}
+          openError={openVersion.error?.message ?? null}
+          onClose={() => void navigate("/collections")}
+        />
+      )}
+      <RequestEditor
+        token={token}
+        tabs={tabs}
+        dispatch={dispatch}
+        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0}
+        environments={list}
+        active={active}
+        onShowVersions={(id) => void navigate(`/collections/requests/${id}/versions`)}
+      />
     </div>
   );
 }

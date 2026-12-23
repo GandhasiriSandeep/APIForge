@@ -75,6 +75,16 @@ export type Collection = {
   folders: { id: number; parentId: number | null; name: string }[];
   requests: { id: number; folderId: number | null; name: string; method: Method; version: number }[];
 };
+export type ImportResult = {
+  id: number;
+  name: string;
+  folderCount: number;
+  requestCount: number;
+  /** The environment made for the collection's variables, if it had any. */
+  environmentName: string | null;
+  /** What could not be brought over, and the requests it concerns. */
+  warnings: { message: string; requests: string[] }[];
+};
 export type SavedRequest = {
   id: number;
   collectionId: number;
@@ -83,6 +93,10 @@ export type SavedRequest = {
   content: RequestContent;
   version: { number: number; comment: string; isBreakingChange: boolean; createdBy: string; createdAt: string };
 };
+
+export type VersionSummary = SavedRequest["version"] & { commentCount: number };
+export type VersionComment = { id: number; body: string; author: string; isMine: boolean; createdAt: string };
+export type VersionDetails = { number: number; content: RequestContent; comments: VersionComment[] };
 
 export class ApiError extends Error {
   constructor(
@@ -130,6 +144,8 @@ export const api = {
 
   collections: (token: string) => call<Collection[]>("/collections", { token }),
   createCollection: (token: string, name: string, teamId: number | null) => call<{ id: number }>("/collections", { token, body: { name, teamId } }),
+  importPostman: (token: string, teamId: number | null, postman: unknown) =>
+    call<ImportResult>("/collections/import", { token, body: { teamId, postman } }),
   renameCollection: (token: string, id: number, name: string) => call<null>(`/collections/${id}`, { token, method: "PATCH", body: { name } }),
   deleteCollection: (token: string, id: number) => call<null>(`/collections/${id}`, { token, method: "DELETE" }),
   addFolder: (token: string, collectionId: number, name: string, parentId: number | null) =>
@@ -142,6 +158,12 @@ export const api = {
     call<SavedRequest>(`/collections/${collectionId}/requests`, { token, body }),
   saveVersion: (token: string, id: number, body: { content: RequestContent; comment: string; isBreakingChange: boolean }) =>
     call<SavedRequest>(`/requests/${id}/versions`, { token, body }),
+  versions: (token: string, id: number) => call<VersionSummary[]>(`/requests/${id}/versions`, { token }),
+  version: (token: string, id: number, number: number) => call<VersionDetails>(`/requests/${id}/versions/${number}`, { token }),
+  addComment: (token: string, id: number, number: number, body: string) =>
+    call<{ id: number }>(`/requests/${id}/versions/${number}/comments`, { token, body: { body } }),
+  deleteComment: (token: string, id: number, number: number, commentId: number) =>
+    call<null>(`/requests/${id}/versions/${number}/comments/${commentId}`, { token, method: "DELETE" }),
   renameRequest: (token: string, id: number, name: string) => call<null>(`/requests/${id}`, { token, method: "PATCH", body: { name } }),
   deleteRequest: (token: string, id: number) => call<null>(`/requests/${id}`, { token, method: "DELETE" }),
 

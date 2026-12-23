@@ -2,19 +2,19 @@ import type { Pool, PoolConnection, ResultSetHeader, RowDataPacket } from "mysql
 import { z } from "zod";
 import { transaction } from "../db/transaction.js";
 import { ApiError } from "../errors.js";
+import type { Environments } from "../environments/environments.js";
 import { teamRole } from "../teams/teams.js";
 import type { User } from "../users/users.js";
+import { MAX_FOLDER_DEPTH } from "./limits.js";
+import { parsePostman, type ImportedFolder } from "./postman.js";
 import { CONTENT_COLUMNS, fromColumns, requestContent, toColumns, type RequestContent } from "./content.js";
-
-// MySQL follows at most 15 levels of ON DELETE CASCADE. A collection, its
-// folders, a request, its versions and their comments must fit in that.
-const MAX_FOLDER_DEPTH = 10;
 
 const name = z.string().trim().min(1).max(255);
 const comment = z.string().trim().min(1, "Say what changed").max(5000);
 
 export const named = z.object({ name });
 export const newCollection = z.object({ name, teamId: z.number().int().nullable() });
+export const importedFile = z.object({ teamId: z.number().int().nullable(), postman: z.unknown() });
 export const newFolder = z.object({ name, parentId: z.number().int().nullable() });
 export const newRequest = z.object({ name, folderId: z.number().int().nullable(), content: requestContent, comment });
 export const newVersion = z.object({ content: requestContent, comment, isBreakingChange: z.boolean() });
@@ -24,7 +24,7 @@ type Collection = { id: number; name: string; teamId: number | null; teamName: s
 
 const missing = (what: string) => new ApiError(404, "not_found", `That ${what} does not exist or is not shared with you`);
 
-export function createCollections(pool: Pool) {
+export function createCollections(pool: Pool, environments: Environments) {
   /** The one place that decides who sees which collection. */
   async function visible(db: Db, user: User, id?: number): Promise<Collection[]> {
     const [rows] = await db.execute<RowDataPacket[]>(
@@ -68,6 +68,37 @@ export function createCollections(pool: Pool) {
       [requestId, number, input.comment, input.isBreakingChange, user.id, ...toColumns(input.content)],
     );
     await db.execute("UPDATE api_definitions SET current_version_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", [version.insertId, requestId]);
+  }
+
+  async function insertRequest(db: PoolConnection, user: User, collectionId: number, input: z.infer<typeof newRequest>) {
+    const [definition] = await db.execute<ResultSetHeader>("INSERT INTO api_definitions (collection_id, folder_id, name, created_by) VALUES (?, ?, ?, ?)", [
+      collectionId,
+      input.folderId,
+      input.name,
+      user.id,
+    ]);
+    await insertVersion(db, user, definition.insertId, 1, { ...input, isBreakingChange: false });
+    return definition.insertId;
+  }
+
+  async function insertFolder(db: Db, collectionId: number, parentId: number | null, name: string) {
+    const [result] = await db.execute<ResultSetHeader>("INSERT INTO folders (collection_id, parent_id, name) VALUES (?, ?, ?)", [collectionId, parentId, name]);
+    return result.insertId;
+  }
+
+  async function insertCollection(db: Db, user: User, name: string, teamId: number | null, description: string | null = null) {
+    const [result] = await db.execute<ResultSetHeader>(
+      "INSERT INTO collections (team_id, owner_user_id, name, description, created_by) VALUES (?, ?, ?, ?, ?)",
+      [teamId, teamId === null ? user.id : null, name, description, user.id],
+    );
+    return result.insertId;
+  }
+
+  async function requireTeamEditor(user: User, teamId: number | null) {
+    if (teamId === null) return;
+    const role = await teamRole(pool, user, teamId);
+    if (!role) throw new ApiError(404, "not_found", "You are not a member of that team");
+    if (role === "viewer") throw new ApiError(403, "forbidden", "Viewers cannot add collections to a team");
   }
 
   async function getRequest(user: User, id: number) {
@@ -124,18 +155,34 @@ export function createCollections(pool: Pool) {
     },
 
     async create(user: User, { name, teamId }: z.infer<typeof newCollection>) {
-      if (teamId !== null) {
-        const role = await teamRole(pool, user, teamId);
-        if (!role) throw new ApiError(404, "not_found", "You are not a member of that team");
-        if (role === "viewer") throw new ApiError(403, "forbidden", "Viewers cannot add collections to a team");
-      }
-      const [result] = await pool.execute<ResultSetHeader>("INSERT INTO collections (team_id, owner_user_id, name, created_by) VALUES (?, ?, ?, ?)", [
-        teamId,
-        teamId === null ? user.id : null,
-        name,
-        user.id,
-      ]);
-      return { id: result.insertId };
+      await requireTeamEditor(user, teamId);
+      return { id: await insertCollection(pool, user, name, teamId) };
+    },
+
+    /** All or nothing: a file that fails halfway leaves no partial collection. */
+    async importPostman(user: User, { teamId, postman }: z.infer<typeof importedFile>) {
+      await requireTeamEditor(user, teamId);
+      const file = parsePostman(postman);
+      let folderCount = 0;
+      let requestCount = 0;
+
+      const id = await transaction(pool, async (db) => {
+        const collectionId = await insertCollection(db, user, file.name, teamId, file.description);
+        const fill = async (parentId: number | null, { folders, requests }: Omit<ImportedFolder, "name">) => {
+          for (const { name, content } of requests) {
+            await insertRequest(db, user, collectionId, { name, folderId: parentId, content, comment: "Imported from Postman" });
+            requestCount++;
+          }
+          for (const folder of folders) {
+            folderCount++;
+            await fill(await insertFolder(db, collectionId, parentId, folder.name), folder);
+          }
+        };
+        await fill(null, file);
+        if (file.variables.length) await environments.insertFilled(db, user, { name: file.name, teamId, variables: file.variables });
+        return collectionId;
+      });
+      return { id, name: file.name, folderCount, requestCount, environmentName: file.variables.length ? file.name : null, warnings: file.warnings };
     },
 
     async rename(user: User, id: number, name: string) {
@@ -153,8 +200,7 @@ export function createCollections(pool: Pool) {
       let depth = 1;
       for (let parent = parentId; parent !== null; parent = await folderIn(pool, collectionId, parent)) depth++;
       if (depth > MAX_FOLDER_DEPTH) throw new ApiError(400, "too_deep", `Folders can be nested ${MAX_FOLDER_DEPTH} levels deep`);
-      const [result] = await pool.execute<ResultSetHeader>("INSERT INTO folders (collection_id, parent_id, name) VALUES (?, ?, ?)", [collectionId, parentId, name]);
-      return { id: result.insertId };
+      return { id: await insertFolder(pool, collectionId, parentId, name) };
     },
 
     async renameFolder(user: User, id: number, name: string) {
@@ -170,19 +216,14 @@ export function createCollections(pool: Pool) {
 
     getRequest,
 
+    async requireReadable(user: User, requestId: number) {
+      await accessVia(pool, user, "api_definitions", requestId, "read");
+    },
+
     async addRequest(user: User, collectionId: number, input: z.infer<typeof newRequest>) {
       await access(pool, user, collectionId, "edit");
       if (input.folderId !== null) await folderIn(pool, collectionId, input.folderId);
-      const id = await transaction(pool, async (db) => {
-        const [definition] = await db.execute<ResultSetHeader>("INSERT INTO api_definitions (collection_id, folder_id, name, created_by) VALUES (?, ?, ?, ?)", [
-          collectionId,
-          input.folderId,
-          input.name,
-          user.id,
-        ]);
-        await insertVersion(db, user, definition.insertId, 1, { ...input, isBreakingChange: false });
-        return definition.insertId;
-      });
+      const id = await transaction(pool, (db) => insertRequest(db, user, collectionId, input));
       return getRequest(user, id);
     },
 
