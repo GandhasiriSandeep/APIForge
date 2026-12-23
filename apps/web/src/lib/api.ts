@@ -1,0 +1,153 @@
+import type { Method } from "../requests/tabs";
+
+export type User = {
+  id: number;
+  email: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  isPlatformAdmin: boolean;
+};
+export type PublicConfig = { authMode: "dev" } | { authMode: "sso"; ssoLoginUrl: string };
+
+type Pair = { key: string; value: string };
+type Auth =
+  | { type: "none" }
+  | { type: "bearer"; token: string }
+  | { type: "basic"; username: string; password: string }
+  | { type: "apikey"; key: string; value: string; in: "header" | "query" };
+export type RunRequest = {
+  method: string;
+  url: string;
+  headers: Pair[];
+  auth: Auth;
+  /** The active environments. The global one always applies. */
+  environments: ActiveEnvironments;
+  body: { type: "none" } | { type: "json" | "raw"; content: string } | { type: "urlencoded"; fields: Pair[] };
+};
+export type RunResponse = {
+  outcome: "response";
+  status: number;
+  statusText: string;
+  headers: Pair[];
+  body: { encoding: "utf8" | "base64"; data: string };
+  truncated: boolean;
+  sizeBytes: number;
+  timeMs: number;
+  url: string;
+  redirects: number;
+};
+export type RunResult = RunResponse | { outcome: "error"; code: string; message: string; timeMs: number };
+
+export type ActiveEnvironments = { personalId: number | null; teamId: number | null };
+export type Environment = {
+  id: number;
+  name: string;
+  scope: "personal" | "team" | "global";
+  teamId: number | null;
+  teamName: string | null;
+  canEdit: boolean;
+  /** `value` is null for a secret, which the server never sends back. */
+  variables: { id: number; key: string; value: string | null; isSecret: boolean }[];
+};
+export type NewEnvironment = { name: string } & ({ scope: "personal" | "global" } | { scope: "team"; teamId: number });
+/** Leaving out `value` keeps the stored value of the secret with that `id`. */
+export type EnvironmentContent = { name: string; variables: { id?: number; key: string; value?: string; isSecret: boolean }[] };
+export type Role = "owner" | "admin" | "member" | "viewer";
+export type Team = { id: number; name: string; /** The signed-in person's own role. */ role: Role };
+export type Member = { userId: number; email: string; displayName: string | null; role: Role };
+export type TeamDetails = Team & { members: Member[] };
+
+type Row = Pair & { enabled: boolean };
+export type RequestContent = {
+  method: Method;
+  url: string;
+  params: Row[];
+  headers: Row[];
+  auth: Auth;
+  body: { type: "none" } | { type: "json" | "raw"; content: string } | { type: "urlencoded"; fields: Row[] };
+};
+export type Collection = {
+  id: number;
+  name: string;
+  teamId: number | null;
+  teamName: string | null;
+  canEdit: boolean;
+  folders: { id: number; parentId: number | null; name: string }[];
+  requests: { id: number; folderId: number | null; name: string; method: Method; version: number }[];
+};
+export type SavedRequest = {
+  id: number;
+  collectionId: number;
+  name: string;
+  canEdit: boolean;
+  content: RequestContent;
+  version: { number: number; comment: string; isBreakingChange: boolean; createdBy: string; createdAt: string };
+};
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type Options = { token?: string; method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; signal?: AbortSignal };
+
+async function call<T>(path: string, { token, body, signal, method = body === undefined ? "GET" : "POST" }: Options = {}): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["content-type"] = "application/json";
+
+  const res = await fetch(`/api/v1${path}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  });
+  // A proxy in front of the API may answer with something other than JSON.
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.error?.message ?? `The server answered with ${res.status}`);
+  return data as T;
+}
+
+export const api = {
+  config: () => call<PublicConfig>("/config"),
+  devToken: (email: string) => call<{ token: string }>("/dev/token", { body: { email } }),
+  me: (token: string) => call<User>("/me", { token }),
+  run: (token: string, body: RunRequest, signal: AbortSignal) => call<RunResult>("/runs", { token, body, signal }),
+
+  teams: (token: string) => call<Team[]>("/teams", { token }),
+  team: (token: string, id: number) => call<TeamDetails>(`/teams/${id}`, { token }),
+  createTeam: (token: string, name: string) => call<Team>("/teams", { token, body: { name } }),
+  renameTeam: (token: string, id: number, name: string) => call<Team>(`/teams/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteTeam: (token: string, id: number) => call<null>(`/teams/${id}`, { token, method: "DELETE" }),
+  addMember: (token: string, id: number, email: string, role: Role) => call<TeamDetails>(`/teams/${id}/members`, { token, body: { email, role } }),
+  setRole: (token: string, id: number, userId: number, role: Role) =>
+    call<TeamDetails>(`/teams/${id}/members/${userId}`, { token, method: "PUT", body: { role } }),
+  removeMember: (token: string, id: number, userId: number) => call<null>(`/teams/${id}/members/${userId}`, { token, method: "DELETE" }),
+
+  collections: (token: string) => call<Collection[]>("/collections", { token }),
+  createCollection: (token: string, name: string, teamId: number | null) => call<{ id: number }>("/collections", { token, body: { name, teamId } }),
+  renameCollection: (token: string, id: number, name: string) => call<null>(`/collections/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteCollection: (token: string, id: number) => call<null>(`/collections/${id}`, { token, method: "DELETE" }),
+  addFolder: (token: string, collectionId: number, name: string, parentId: number | null) =>
+    call<{ id: number }>(`/collections/${collectionId}/folders`, { token, body: { name, parentId } }),
+  renameFolder: (token: string, id: number, name: string) => call<null>(`/folders/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteFolder: (token: string, id: number) => call<null>(`/folders/${id}`, { token, method: "DELETE" }),
+
+  request: (token: string, id: number) => call<SavedRequest>(`/requests/${id}`, { token }),
+  addRequest: (token: string, collectionId: number, body: { name: string; folderId: number | null; content: RequestContent; comment: string }) =>
+    call<SavedRequest>(`/collections/${collectionId}/requests`, { token, body }),
+  saveVersion: (token: string, id: number, body: { content: RequestContent; comment: string; isBreakingChange: boolean }) =>
+    call<SavedRequest>(`/requests/${id}/versions`, { token, body }),
+  renameRequest: (token: string, id: number, name: string) => call<null>(`/requests/${id}`, { token, method: "PATCH", body: { name } }),
+  deleteRequest: (token: string, id: number) => call<null>(`/requests/${id}`, { token, method: "DELETE" }),
+
+  environments: (token: string) => call<Environment[]>("/environments", { token }),
+  createEnvironment: (token: string, body: NewEnvironment) => call<Environment>("/environments", { token, body }),
+  saveEnvironment: (token: string, id: number, body: EnvironmentContent) =>
+    call<Environment>(`/environments/${id}`, { token, method: "PUT", body }),
+  deleteEnvironment: (token: string, id: number) => call<null>(`/environments/${id}`, { token, method: "DELETE" }),
+};

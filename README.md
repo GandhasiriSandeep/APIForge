@@ -1,1 +1,88 @@
 # APIForge
+
+An internal API client and collaboration platform: run, save, version and share API requests across teams.
+
+| Path | What it is |
+| --- | --- |
+| `apps/web` | React 18 web app |
+| `services/core-api` | Express API, plus the MySQL schema in `migrations/` |
+| `services/runner` | Sends the requests people compose. Internal, has no database access |
+| `deploy/k8s` | Kubernetes manifests (Kustomize) |
+
+## Run it locally
+
+You need Node 22, pnpm (`corepack enable`) and Docker.
+
+```sh
+pnpm install
+cp services/core-api/.env.example services/core-api/.env
+cp services/runner/.env.example services/runner/.env
+docker compose up -d --wait
+pnpm migrate
+pnpm dev
+```
+
+Open http://localhost:5173 and sign in with any email address.
+
+## Test
+
+```sh
+pnpm typecheck
+pnpm test
+```
+
+The Core API tests use the MySQL from `docker compose`. Each test file creates its own database and drops it afterwards. Set `TEST_DATABASE_URL` to use another server.
+
+## Change the schema
+
+Add a new numbered file to `services/core-api/migrations`. Never edit one that has been applied: the migration run stops if it finds a changed file.
+
+## Sending requests
+
+The web app posts a request to `POST /api/v1/runs`. The Core API adds auth and body headers and passes it to the runner, which sends it and returns the response.
+
+The runner refuses private, loopback and cloud metadata addresses, also when a DNS name or a redirect leads there. To let people call APIs on your own network, list the ranges in `OPEN_PRIVATE_CIDRS`, and open them in the NetworkPolicy in `deploy/k8s/runner.yaml` too. A request may take 30 seconds (`TIMEOUT_MS`) and return 5 MB (`MAX_RESPONSE_BYTES`); a longer response is cut off.
+
+## Teams
+
+| | Owner | Admin | Member | Viewer |
+| --- | --- | --- | --- | --- |
+| Use what the team shares | yes | yes | yes | yes |
+| Edit it | yes | yes | yes | |
+| Rename the team, manage people | yes | yes, except owners | | |
+| Delete the team | yes | | | |
+
+A team always has at least one owner. People can be added once they have signed in to APIForge.
+
+## Collections
+
+A collection belongs to one person or to a team, and the team roles above decide who may change it. Every save of a request adds a version with a comment, and earlier versions are kept.
+
+Requests are stored as typed, so a token typed under Auth is visible to everyone who can open the collection. Use a secret variable instead; the app says so when you save.
+
+## Environments
+
+Write `{{name}}` in a request to use a variable. A person can have one personal and one team environment active at a time, and the global environment always applies. If a variable is in more than one, personal wins over team, and team wins over global.
+
+Secret variables are encrypted with AES-256-GCM and never sent back to the browser. Each use is recorded in `audit_log`.
+
+Only platform administrators can create and change the global environment. To make someone an administrator, run `UPDATE users SET is_platform_admin = TRUE WHERE email = '...'`.
+
+## Sign-in
+
+With `AUTH_MODE=sso`, the web app sends people to `SSO_LOGIN_URL?redirect_uri=<app URL>` and expects them back at `<app URL>#token=<JWT>`. The API checks the token's signature, issuer, audience and expiry, then creates or updates the matching user. `services/core-api/.env.example` lists every setting.
+
+`AUTH_MODE=dev` lets anyone sign in as anyone and does not start with `NODE_ENV=production`.
+
+## Deploy
+
+1. Replace the `example.com` values in `deploy/k8s/kustomization.yaml` and `deploy/k8s/ingress.yaml`.
+2. Create the secret the API reads its database address and encryption key from. Keep a copy of the key somewhere safe: without it, stored secret variables cannot be recovered.
+
+   ```sh
+   kubectl -n apiforge create secret generic core-api \
+     --from-literal=DATABASE_URL='mysql://user:password@host:3306/apiforge' \
+     --from-literal=ENCRYPTION_KEY="$(openssl rand -base64 32)"
+   ```
+
+3. Run `kubectl apply -k deploy/k8s`. Each API pod applies pending migrations before it starts.

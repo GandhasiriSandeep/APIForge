@@ -1,0 +1,54 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-api
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: core-api }
+  template:
+    metadata:
+      labels: { app: core-api }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile: { type: RuntimeDefault }
+      initContainers:
+        # Safe with several replicas: migrations take a lock in MySQL.
+        - name: migrate
+          image: apiforge/core-api
+          command: ["node", "dist/db/migrate-cli.js"]
+          envFrom: &env
+            - configMapRef: { name: core-api }
+            - secretRef: { name: core-api }
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+      containers:
+        - name: core-api
+          image: apiforge/core-api
+          ports: [{ name: http, containerPort: 4000 }]
+          envFrom: *env
+          securityContext: *locked
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+          readinessProbe:
+            httpGet: { path: /ready, port: http }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: core-api
+spec:
+  selector: { app: core-api }
+  ports: [{ name: http, port: 80, targetPort: http }]
