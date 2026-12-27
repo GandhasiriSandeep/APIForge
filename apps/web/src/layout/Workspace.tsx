@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useReducer, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useMatch, useNavigate } from "react-router";
+import { ActivityView } from "../activity/ActivityView";
 import { EnvironmentEditor, type EnvironmentDraft } from "../environments/EnvironmentEditor";
 import { EnvironmentPicker } from "../environments/EnvironmentPicker";
 import { EnvironmentsPanel } from "../environments/EnvironmentsPanel";
@@ -9,20 +10,28 @@ import { CollectionsPanel } from "../collections/CollectionsPanel";
 import { CollectionView } from "../collections/CollectionView";
 import { baselineOf, fromContent } from "../collections/content";
 import { VersionsView } from "../collections/VersionsView";
+import { HistoryPanel } from "../history/HistoryPanel";
+import { HistoryView } from "../history/HistoryView";
 import { api, type RequestContent, type User } from "../lib/api";
+import { reduceTabs } from "../live/reducer";
+import { useLive } from "../live/use-live";
+import { ListingView } from "../marketplace/ListingView";
+import { MarketplacePanel } from "../marketplace/MarketplacePanel";
 import { RequestEditor } from "../requests/RequestEditor";
-import { initialTabs, savedAs, tabsReducer } from "../requests/tabs";
+import { fromRunRequest } from "../requests/run-request";
+import { initialTabs, savedAs } from "../requests/tabs";
 import { TeamsPanel } from "../teams/TeamsPanel";
 import { TeamView } from "../teams/TeamView";
-import { CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
+import { ActivityIcon, CollectionsIcon, EnvironmentsIcon, HistoryIcon, Logo, MarketplaceIcon, TeamsIcon } from "./icons";
 
 const SECTIONS = [
   { path: "/collections", name: "Collections", Icon: CollectionsIcon },
   { path: "/environments", name: "Environments", Icon: EnvironmentsIcon },
-  { path: "/history", name: "History", Icon: HistoryIcon, about: "The requests you sent in the last 30 days." },
+  { path: "/history", name: "History", Icon: HistoryIcon },
   { path: "/teams", name: "Teams", Icon: TeamsIcon },
-  { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon, about: "Collections that other teams have made public." },
+  { path: "/marketplace", name: "Marketplace", Icon: MarketplaceIcon },
 ];
+const ADMIN_SECTIONS = [{ path: "/activity", name: "Activity", Icon: ActivityIcon }];
 
 export function Workspace({ user, token, onSignOut }: { user: User; token: string; onSignOut: () => void }) {
   const environments = useEnvironments(token);
@@ -33,9 +42,14 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
   const teamId = Number(useMatch("/teams/:id")?.params.id);
   const collectionId = Number(useMatch("/collections/:id")?.params.id);
   const versionsOf = Number(useMatch("/collections/requests/:id/versions")?.params.id);
+  const historyId = Number(useMatch("/history/:id")?.params.id);
+  const listingId = Number(useMatch("/marketplace/:id")?.params.id);
+  const activityOf = Number(useMatch("/teams/:id/activity")?.params.id);
+  const showsAllActivity = useMatch("/activity") !== null && user.isPlatformAdmin;
   const open = list.find((e) => e.id === openId);
 
-  const [tabs, dispatch] = useReducer(tabsReducer, undefined, initialTabs);
+  const [tabs, dispatch] = useReducer(reduceTabs, undefined, initialTabs);
+  const live = useLive(token, user.id, tabs, dispatch);
   const navigate = useNavigate();
   const openRequest = useMutation({
     mutationFn: (id: number) => api.request(token, id),
@@ -69,7 +83,7 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         </button>
       </header>
       <nav className="rail" aria-label="Sections">
-        {SECTIONS.map(({ path, name, Icon }) => (
+        {[...SECTIONS, ...(user.isPlatformAdmin ? ADMIN_SECTIONS : [])].map(({ path, name, Icon }) => (
           <NavLink key={path} to={path}>
             <Icon />
             {name}
@@ -86,20 +100,20 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
             path="/collections/*"
             element={<CollectionsPanel token={token} onOpen={openRequest.mutate} openError={openRequest.error?.message ?? null} />}
           />
+          <Route path="/history/*" element={<HistoryPanel token={token} />} />
           <Route path="/teams/*" element={<TeamsPanel token={token} />} />
-          {SECTIONS.filter((s) => s.about).map(({ path, name, about }) => (
+          <Route path="/marketplace/*" element={<MarketplacePanel token={token} />} />
+          {user.isPlatformAdmin && (
             <Route
-              key={path}
-              path={path}
+              path="/activity"
               element={
                 <>
-                  <h2>{name}</h2>
-                  <p className="muted">{about}</p>
-                  <p className="muted">Not available yet.</p>
+                  <h2>Activity</h2>
+                  <p className="muted">Only platform administrators see this section. Owners and admins of a team find its activity on the page of the team.</p>
                 </>
               }
             />
-          ))}
+          )}
           <Route path="*" element={<Navigate to="/collections" replace />} />
         </Routes>
       </aside>
@@ -114,6 +128,30 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
       )}
       {teamId > 0 && <TeamView key={teamId} token={token} teamId={teamId} userId={user.id} />}
       {collectionId > 0 && <CollectionView key={collectionId} token={token} collectionId={collectionId} />}
+      {historyId > 0 && (
+        <HistoryView
+          key={historyId}
+          token={token}
+          entryId={historyId}
+          onOpen={(request) => {
+            dispatch({ type: "openDraft", draft: fromRunRequest(request) });
+            void navigate("/history");
+          }}
+        />
+      )}
+      {activityOf > 0 && <ActivityView key={activityOf} token={token} teamId={activityOf} />}
+      {showsAllActivity && <ActivityView key="all" token={token} teamId={null} />}
+      {listingId > 0 && (
+        <ListingView
+          key={listingId}
+          token={token}
+          collectionId={listingId}
+          onOpen={(content) => {
+            dispatch({ type: "openDraft", draft: fromContent(content) });
+            void navigate("/marketplace");
+          }}
+        />
+      )}
       {versionsOf > 0 && (
         <VersionsView
           key={versionsOf}
@@ -128,7 +166,8 @@ export function Workspace({ user, token, onSignOut }: { user: User; token: strin
         token={token}
         tabs={tabs}
         dispatch={dispatch}
-        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0}
+        live={live}
+        hidden={open !== undefined || teamId > 0 || collectionId > 0 || versionsOf > 0 || historyId > 0 || listingId > 0 || activityOf > 0 || showsAllActivity}
         environments={list}
         active={active}
         onShowVersions={(id) => void navigate(`/collections/requests/${id}/versions`)}

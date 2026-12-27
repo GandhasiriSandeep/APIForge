@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { NavLink, useNavigate } from "react-router";
-import { api, type Collection } from "../lib/api";
+import { api } from "../lib/api";
+import { CollectionTree } from "./CollectionTree";
 import { ImportForm } from "./ImportForm";
 import { OwnerSelect, toTeamId } from "./OwnerSelect";
 import { collectionsKey, useCollections } from "./use-collections";
@@ -24,44 +25,16 @@ export function CollectionsPanel({ token, onOpen, openError }: Props) {
             <summary>
               <span className="tree-name">
                 {c.name}
-                {c.teamName && <span className="muted"> {c.teamName}</span>}
+                {(c.teamName ?? c.ownerName) && <span className="muted"> {c.teamName ?? c.ownerName}</span>}
               </span>
-              {c.canEdit && (
-                <NavLink to={`/collections/${c.id}`} aria-label={`Manage ${c.name}`}>
-                  Manage
-                </NavLink>
-              )}
+              <NavLink to={`/collections/${c.id}`} aria-label={c.canEdit ? `Manage ${c.name}` : `Details of ${c.name}`}>
+                {c.canEdit ? "Manage" : "Details"}
+              </NavLink>
             </summary>
-            <Contents collection={c} folderId={null} onOpen={onOpen} />
+            <CollectionTree collection={c} folderId={null} onOpen={onOpen} />
           </details>
         ))}
       </div>
-    </>
-  );
-}
-
-function Contents({ collection, folderId, onOpen }: { collection: Collection; folderId: number | null; onOpen: (requestId: number) => void }) {
-  const folders = collection.folders.filter((f) => f.parentId === folderId);
-  const requests = collection.requests.filter((r) => r.folderId === folderId);
-  if (folders.length + requests.length === 0) return <p className="muted">Empty</p>;
-  return (
-    <>
-      {folders.map((f) => (
-        <details key={f.id}>
-          <summary>
-            <span className="tree-name">{f.name}</span>
-          </summary>
-          <Contents collection={collection} folderId={f.id} onOpen={onOpen} />
-        </details>
-      ))}
-      {requests.map((r) => (
-        <button key={r.id} className="tree-request" onClick={() => onOpen(r.id)}>
-          <span className="method" data-method={r.method}>
-            {r.method}
-          </span>{" "}
-          <span>{r.name}</span>
-        </button>
-      ))}
     </>
   );
 }

@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { api, type RequestContent, type VersionComment, type VersionSummary } from "../lib/api";
+import { formatTime } from "../layout/format-time";
 import { compare } from "./compare";
 
 type Props = {
@@ -10,9 +11,6 @@ type Props = {
   openError: string | null;
   onClose: () => void;
 };
-
-const when = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-const formatTime = (iso: string) => when.format(new Date(iso));
 
 export function VersionsView({ token, requestId, onOpenVersion, openError, onClose }: Props) {
   // Always looked up again: a teammate may have saved since this was last open.

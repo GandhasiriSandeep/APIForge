@@ -1,0 +1,11 @@
+{
+  "name": "@apiforge/grpc-runner",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "sh -c 'set -a && . ./.env && exec go run .'",
+    "build": "go build -o dist/grpc-runner .",
+    "test": "go test ./...",
+    "typecheck": "go vet ./..."
+  }
+}

@@ -45,3 +45,9 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1_000_000) return `${(bytes / 1000).toFixed(1)} KB`;
   return `${(bytes / 1_000_000).toFixed(1)} MB`;
 }
+
+/** A status in words and the class of its colour. In gRPC, 0 is success and anything else an error. */
+export function describeStatus(isGrpc: boolean, status: number) {
+  if (!isGrpc) return { text: String(status), color: String(status)[0]! };
+  return status === 0 ? { text: "OK", color: "2" } : { text: `Error ${status}`, color: "5" };
+}

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { environmentsKey } from "../environments/use-environments";
 import { ConfirmButton } from "../layout/ConfirmButton";
 import { NameForm } from "../layout/NameForm";
 import { api, type Member, type Role, type TeamDetails } from "../lib/api";
+import { NotificationsSection } from "./NotificationsSection";
 import { teamKey, teamsKey } from "./use-teams";
 
 const ROLES: { role: Role; name: string }[] = [
@@ -111,7 +112,14 @@ function Team({ token, team, userId }: { token: string; team: TeamDetails; userI
         Members use and edit what the team shares. Viewers only use it. Admins also manage people, and owners can delete the team.
       </p>
 
+      {isManager && <NotificationsSection token={token} teamId={team.id} />}
+
       <div className="detail-actions">
+        {isManager && (
+          <Link className="button" to={`/teams/${team.id}/activity`}>
+            See activity
+          </Link>
+        )}
         <ConfirmButton label="Leave team" confirmLabel={`Leave ${team.name}`} disabled={busy} onConfirm={() => leave.mutate(() => api.removeMember(token, team.id, userId))} />
         {isOwner && <ConfirmButton label="Delete team" confirmLabel={`Delete ${team.name}`} disabled={busy} onConfirm={() => leave.mutate(() => api.deleteTeam(token, team.id))} />}
       </div>

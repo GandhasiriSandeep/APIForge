@@ -27,3 +27,8 @@ test("lists each variable a request uses once, in the parts that will be sent", 
   });
   expect(used).toEqual(["host", "id", "on", "token", "n"]);
 });
+
+test("finds variables in form-data, but not in file names", () => {
+  const row = (value: string, isFile: boolean) => ({ key: "k", value, enabled: true, isFile });
+  expect(usedVariables({ ...draft, body: { ...draft.body, type: "form-data", form: [row("{{a}}", false), row("{{b}}.png", true)] } })).toEqual(["a"]);
+});

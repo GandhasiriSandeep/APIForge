@@ -85,7 +85,7 @@ test("names the requests that lost something", () => {
   const parsed = parsePostman(
     file(
       [
-        { name: "Upload", request: { method: "POST", url: "x", body: { mode: "formdata", formdata: [{ key: "f", type: "file" }] } } },
+        { name: "Upload", request: { method: "POST", url: "x", body: { mode: "formdata", formdata: [{ key: "f", type: "file", src: "/a.png" }] } } },
         { name: "OAuth", request: { url: "x", auth: { type: "oauth2" } } },
         { name: "Scripted", event: [{ listen: "test", script: { exec: ["pm.test()"] } }], request: { url: "x" } },
         { name: "Empty script", event: [{ listen: "test", script: { exec: [""] } }], request: { url: "x" } },
@@ -98,7 +98,7 @@ test("names the requests that lost something", () => {
   expect(parsed.requests.map((r) => r.name)).not.toContain("Odd");
   const lost = Object.fromEntries(parsed.warnings.map((w) => [w.requests.join(), w.message]));
   expect(lost).toEqual({
-    Upload: expect.stringContaining("form-data"),
+    Upload: expect.stringContaining("Choose the files"),
     OAuth: expect.stringContaining("oauth2"),
     Scripted: expect.stringContaining("scripts"),
     Odd: expect.stringContaining("PROPFIND"),
@@ -136,4 +136,21 @@ test("explains files it cannot read", () => {
   expect(() => parsePostman({ info: { name: "Old", schema: "https://schema.getpostman.com/json/collection/v1.0.0/" }, item: [] })).toThrow(/v2\.1/);
   expect(() => parsePostman({ name: "Env", values: [], _postman_variable_scope: "environment" })).toThrow(/environment/);
   for (const other of [{ openapi: "3.0.0" }, [], null, "x", { info: { name: "X", schema: SCHEMA } }]) expect(() => parsePostman(other)).toThrow(/Postman collection/);
+});
+
+test("reads form-data and file bodies", () => {
+  const formdata = [
+    { key: "a", value: "1", type: "text" },
+    { key: "f", type: "file", src: "/Users/asha/a.png", disabled: true },
+    { key: "g", type: "file", src: ["C:\\docs\\b.pdf", "c.pdf"] },
+    { key: "h", type: "file", src: [] },
+  ];
+  const field = (key: string, value: string, isFile: boolean, enabled = true) => ({ key, value, enabled, isFile });
+  expect(contentOf({ method: "POST", url: "x", body: { mode: "formdata", formdata } }).body).toEqual({
+    type: "form-data",
+    fields: [field("a", "1", false), field("f", "a.png", true, false), field("g", "b.pdf", true), field("g", "c.pdf", true), field("h", "", true)],
+  });
+  expect(contentOf({ method: "POST", url: "x", body: { mode: "file", file: { src: "/tmp/x.bin" } } }).body).toEqual({ type: "binary", fileName: "x.bin" });
+  const typed = one({ method: "POST", url: "x", body: { mode: "formdata", formdata: [{ key: "a", value: "{}", contentType: "application/json" }] } });
+  expect(typed.warnings).toEqual([{ message: expect.stringContaining("content type"), requests: ["R"] }]);
 });

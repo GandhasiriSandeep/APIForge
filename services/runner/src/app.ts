@@ -9,6 +9,7 @@ const executeBody = z.object({
   url: z.string().min(1),
   headers: z.array(z.object({ key: z.string().min(1), value: z.string() })),
   body: z.string().optional(),
+  bodyEncoding: z.enum(["utf8", "base64"]).optional(),
 });
 
 /** Internal service: only the Core API may call it, which a NetworkPolicy enforces. */
@@ -16,7 +17,7 @@ export function createApp({ execute, logger }: { execute: Executor; logger: Logg
   const app = express();
   app.disable("x-powered-by");
   app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === "/health" } }));
-  app.use(express.json({ limit: "11mb" }));
+  app.use(express.json({ limit: "25mb" }));
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });

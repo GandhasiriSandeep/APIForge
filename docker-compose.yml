@@ -1,4 +1,4 @@
-# What local development needs. Redis, Kafka and MinIO join when a service uses them.
+# What local development needs. Kafka and MinIO join when a service uses them.
 services:
   mysql:
     image: mysql:8.4
@@ -9,6 +9,14 @@ services:
     volumes: [mysql-data:/var/lib/mysql]
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -proot --silent"]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    command: ["redis-server", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 3s
       retries: 20
 volumes:

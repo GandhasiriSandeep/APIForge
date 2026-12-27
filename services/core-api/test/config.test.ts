@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { loadConfig } from "../src/config.js";
 
-const base = { DATABASE_URL: "mysql://u:p@h/db", RUNNER_URL: "http://runner", ENCRYPTION_KEY: "k" };
+const base = { DATABASE_URL: "mysql://u:p@h/db", RUNNER_URL: "http://runner", GRPC_RUNNER_URL: "http://grpc-runner", ENCRYPTION_KEY: "k" };
 const sso = {
   ...base,
   AUTH_MODE: "sso",
@@ -9,6 +9,8 @@ const sso = {
   JWT_ISSUER: "https://sso.test",
   JWT_AUDIENCE: "apiforge",
   JWT_JWKS_URL: "https://sso.test/jwks",
+  APP_URL: "https://forge.test",
+  REDIS_URL: "rediss://redis.test:6380",
 };
 
 test("accepts a complete SSO configuration", () => {
@@ -44,4 +46,20 @@ test("dev sign-in is refused in production", () => {
 
 test("the auth mode must be chosen explicitly", () => {
   expect(() => loadConfig(base)).toThrow(/AUTH_MODE/);
+});
+
+test("the address of the app must be known, except in development", () => {
+  expect(loadConfig({ ...base, AUTH_MODE: "dev" }).appUrl).toBe("http://localhost:5173");
+  expect(() => loadConfig({ ...sso, APP_URL: undefined })).toThrow(/APP_URL/);
+});
+
+test("several servers need Redis, development does not", () => {
+  expect(() => loadConfig({ ...sso, REDIS_URL: undefined })).toThrow(/REDIS_URL/);
+  expect(loadConfig({ ...base, AUTH_MODE: "dev" }).redisUrl).toBeUndefined();
+});
+
+test("email needs both a server and a sender", () => {
+  expect(loadConfig(sso).email).toBeUndefined();
+  expect(loadConfig({ ...sso, SMTP_URL: "smtp://mail", MAIL_FROM: "a@x.test" }).email).toEqual({ smtpUrl: "smtp://mail", from: "a@x.test" });
+  expect(() => loadConfig({ ...sso, SMTP_URL: "smtp://mail" })).toThrow(/MAIL_FROM/);
 });

@@ -48,7 +48,7 @@ beforeAll(async () => {
     logger: pino({ level: "silent" }),
     verify: dev.verify,
     publicConfig: { authMode: "dev" },
-    runnerUrl: "http://127.0.0.1:1",
+    runnerUrl: "http://127.0.0.1:1", grpcRunnerUrl: "http://127.0.0.1:1",
     secrets: createSecretBox(Buffer.alloc(32).toString("base64")),
   });
   [asha, viewer, outsider] = [await signIn("asha"), await signIn("viewer"), await signIn("outsider")];
@@ -70,9 +70,9 @@ test("the tree shows collections with their folders and requests", async () => {
   const inner = await addFolder("Refunds", folder);
   const saved = await addRequest({ folderId: inner });
   expect(await asha.tree()).toEqual([
-    { id: mine, name: "Drafts", teamId: null, teamName: null, canEdit: true, folders: [], requests: [] },
+    { id: mine, name: "Drafts", teamId: null, teamName: null, ownerName: null, access: "admin", canEdit: true, forkedFromId: null, canLeave: false, folders: [], requests: [] },
     {
-      id: shared, name: "Orders", teamId, teamName: "Payments", canEdit: true,
+      id: shared, name: "Orders", teamId, teamName: "Payments", ownerName: null, access: "admin", canEdit: true, forkedFromId: null, canLeave: false,
       folders: [{ id: folder, parentId: null, name: "Admin" }, { id: inner, parentId: folder, name: "Refunds" }],
       requests: [{ id: saved, folderId: inner, name: "Create order", method: "POST", version: 1 }],
     },
@@ -161,6 +161,50 @@ test("renames and deletes", async () => {
   expect(await asha.tree()).toEqual([]);
 });
 
+test("requests and folders move within their collection, with everything in them", async () => {
+  const [a, b] = [await addFolder("A"), await addFolder("B")];
+  const inner = await addFolder("Inner", a);
+  const id = await addRequest({ folderId: inner });
+  const place = async () => {
+    const [{ folders, requests }] = await asha.tree();
+    return [folders.find((f: any) => f.id === inner).parentId, requests[0].folderId, requests[0].version];
+  };
+  expect((await asha.call("patch", `/folders/${inner}`, { parentId: b })).status).toBe(204);
+  expect(await place()).toEqual([b, inner, 1]);
+  expect((await asha.call("patch", `/requests/${id}`, { folderId: a })).status).toBe(204);
+  await asha.call("patch", `/folders/${inner}`, { parentId: null });
+  expect(await place()).toEqual([null, a, 1]);
+  await asha.call("patch", `/requests/${id}`, { folderId: null });
+  expect(await place()).toEqual([null, null, 1]);
+  expect((await asha.call("patch", `/requests/${id}`, {})).status).toBe(400);
+
+  const mine = (await asha.call("post", "/collections", { name: "Mine", teamId: null })).body.id;
+  const elsewhere = (await asha.call("post", `/collections/${mine}/folders`, { name: "F", parentId: null })).body.id;
+  expect((await asha.call("patch", `/requests/${id}`, { folderId: elsewhere })).status).toBe(404);
+  expect((await asha.call("patch", `/folders/${a}`, { parentId: elsewhere })).status).toBe(404);
+  for (const [person, status] of [[viewer, 403], [outsider, 404]] as const) {
+    expect((await person.call("patch", `/requests/${id}`, { folderId: a })).status).toBe(status);
+    expect((await person.call("patch", `/folders/${a}`, { parentId: b })).status).toBe(status);
+  }
+});
+
+test("a folder cannot end up inside itself, also when two people move at once", async () => {
+  const [a, b] = [await addFolder("A"), await addFolder("B")];
+  const inner = await addFolder("Inner", a);
+  for (const parentId of [a, inner]) expect((await asha.call("patch", `/folders/${a}`, { parentId })).status).toBe(400);
+  const both = await Promise.all([asha.call("patch", `/folders/${a}`, { parentId: b }), asha.call("patch", `/folders/${b}`, { parentId: a })]);
+  expect(both.map((r) => r.status).sort()).toEqual([204, 400]);
+});
+
+test("a move cannot nest folders too deep", async () => {
+  let deepest: number | null = null;
+  for (let level = 1; level <= 9; level++) deepest = await addFolder(`L${level}`, deepest);
+  const top = await addFolder("Top");
+  await addFolder("Below", top);
+  expect((await asha.call("patch", `/folders/${top}`, { parentId: deepest })).status).toBe(400);
+  expect((await asha.call("patch", `/folders/${await addFolder("Single")}`, { parentId: deepest })).status).toBe(204);
+});
+
 test("a folder from another collection is refused", async () => {
   const mine = (await asha.call("post", "/collections", { name: "Mine", teamId: null })).body.id;
   const elsewhere = await addFolder("F");
@@ -244,7 +288,7 @@ const postman = {
 
 test("imports a Postman collection into a team, with an environment for its variables", async () => {
   await pool.query("DELETE FROM environments");
-  const res = await asha.call("post", "/collections/import", { teamId, postman });
+  const res = await asha.call("post", "/collections/import", { teamId, file: JSON.stringify(postman) });
   expect(res.status).toBe(201);
   expect(res.body).toEqual({
     id: expect.any(Number), name: "Shop", folderCount: 1, requestCount: 2, environmentName: "Shop",
@@ -259,12 +303,55 @@ test("imports a Postman collection into a team, with an environment for its vari
 });
 
 test("an import follows the same rules as creating a collection, and leaves nothing behind when refused", async () => {
-  expect((await viewer.call("post", "/collections/import", { teamId, postman })).status).toBe(403);
-  expect((await outsider.call("post", "/collections/import", { teamId, postman })).status).toBe(404);
-  const wrong = await asha.call("post", "/collections/import", { teamId: null, postman: { openapi: "3.0.0" } });
+  expect((await viewer.call("post", "/collections/import", { teamId, file: JSON.stringify(postman) })).status).toBe(403);
+  expect((await outsider.call("post", "/collections/import", { teamId, file: JSON.stringify(postman) })).status).toBe(404);
+  const wrong = await asha.call("post", "/collections/import", { teamId: null, file: JSON.stringify({ hello: 1 }) });
   expect(wrong.status).toBe(400);
   expect(wrong.body.error.message).toContain("Postman collection");
   expect((await asha.tree()).map((c) => c.id)).toEqual([shared]);
-  const mine = await outsider.call("post", "/collections/import", { teamId: null, postman: { ...postman, variable: [] } });
+  const mine = await outsider.call("post", "/collections/import", { teamId: null, file: JSON.stringify({ ...postman, variable: [] }) });
   expect(mine.body).toMatchObject({ environmentName: null });
+});
+
+test("imports an OpenAPI file, up to 10 MB", async () => {
+  await pool.query("DELETE FROM environments");
+  const openapi = { openapi: "3.0.0", info: { title: "Pets" }, servers: [{ url: "https://x.test" }], paths: { "/pets": { get: { tags: ["Pets"] } } } };
+  // Quotes double in size on their way here, which must not count against the limit.
+  const file = JSON.stringify({ ...openapi, "x-notes": '"'.repeat(4_900_000) });
+  const res = await asha.call("post", "/collections/import", { teamId: null, file });
+  expect(res.body).toMatchObject({ name: "Pets", folderCount: 1, requestCount: 1, environmentName: "Pets" });
+  const tree = (await asha.tree()).find((c) => c.id === res.body.id);
+  expect((await asha.call("get", `/requests/${tree.requests[0].id}`)).body.version.comment).toBe("Imported from OpenAPI");
+  expect((await asha.call("post", "/collections/import", { teamId: null, file: " ".repeat(10_000_001) })).status).toBe(400);
+});
+
+test("form-data and file bodies are saved with the names of their files", async () => {
+  const bodies = [
+    { type: "form-data", fields: [{ key: "a", value: "1", enabled: true, isFile: false }, { key: "f", value: "a.png", enabled: false, isFile: true }] },
+    { type: "binary", fileName: "a.png" },
+  ];
+  for (const body of bodies) {
+    const content = { method: "POST", url: "x", params: [], headers: [], auth: { type: "none" }, body };
+    const res = await asha.call("post", `/collections/${shared}/requests`, { name: "Upload", folderId: null, content, comment: "c" });
+    expect(res.status).toBe(201);
+    expect((await asha.call("get", `/requests/${res.body.id}`)).body.content.body).toEqual(body);
+  }
+});
+
+test("everyone who can open a collection can export it, with the newest versions", async () => {
+  const folder = await addFolder("Admin");
+  const id = await addRequest({ folderId: folder });
+  await asha.call("post", `/requests/${id}/versions`, { content: { ...content, method: "PUT" }, comment: "Use PUT", isBreakingChange: false });
+  const { status, body } = await viewer.call("get", `/collections/${shared}/export`);
+  expect(status).toBe(200);
+  expect(body).toMatchObject({ info: { name: "Orders" }, item: [{ name: "Admin", item: [{ name: "Create order", request: { method: "PUT" } }] }] });
+
+  const copy = await outsider.call("post", "/collections/import", { teamId: null, file: JSON.stringify(body) });
+  expect(copy.body).toMatchObject({ folderCount: 1, requestCount: 1, warnings: [] });
+  const request = (await outsider.tree())[0].requests[0];
+  expect((await outsider.call("get", `/requests/${request.id}`)).body.content).toEqual({ ...content, method: "PUT" });
+  expect((await outsider.call("get", `/collections/${shared}/export`)).status).toBe(404);
+  const openApi = await viewer.call("get", `/collections/${shared}/export/openapi`);
+  expect(openApi.body).toMatchObject({ file: { openapi: "3.0.3", info: { title: expect.any(String) } }, warnings: expect.any(Array) });
+  expect((await outsider.call("get", `/collections/${shared}/export/openapi`)).status).toBe(404);
 });

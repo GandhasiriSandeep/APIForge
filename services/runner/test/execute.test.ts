@@ -200,3 +200,17 @@ test("cancelling closes the connection to the target", async () => {
   expect(await running).toMatchObject({ outcome: "error", code: "cancelled" });
   await closed.promise;
 });
+
+test("a base64 body is sent as the bytes it stands for, also after a redirect", async () => {
+  const bytes = Buffer.from([0, 255, 10, 128]);
+  let received: Buffer | undefined;
+  const url = await serve(async (req, res) => {
+    if (req.url === "/old") return void res.writeHead(307, { location: "/new" }).end();
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk);
+    received = Buffer.concat(chunks);
+    res.end();
+  });
+  await execute(get(`${url}/old`, { method: "PUT", body: bytes.toString("base64"), bodyEncoding: "base64" }));
+  expect(received).toEqual(bytes);
+});

@@ -19,7 +19,7 @@ beforeAll(async () => {
   db = await createTestDatabase();
   await migrate(db.url, MIGRATIONS_DIR);
   pool = mysql.createPool(db.url);
-  app = createApp({ pool, logger, verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl: "http://127.0.0.1:1", secrets, issueDevToken: dev.issue });
+  app = createApp({ pool, logger, verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl: "http://127.0.0.1:1", grpcRunnerUrl: "http://127.0.0.1:1", secrets, issueDevToken: dev.issue });
 });
 beforeEach(() => pool.query("DELETE FROM users"));
 afterAll(async () => {
@@ -36,7 +36,7 @@ test("health answers without touching the database", async () => {
     pool: mysql.createPool("mysql://nobody@127.0.0.1:1/none"),
     logger,
     verify: dev.verify,
-    publicConfig: { authMode: "dev" }, runnerUrl: "http://127.0.0.1:1", secrets,
+    publicConfig: { authMode: "dev" }, runnerUrl: "http://127.0.0.1:1", grpcRunnerUrl: "http://127.0.0.1:1", secrets,
   });
   expect((await request(broken).get("/health")).status).toBe(200);
   expect((await request(broken).get("/ready")).status).toBe(503);
@@ -108,7 +108,7 @@ test("dev sign-in validates its input", async () => {
 });
 
 test("dev sign-in does not exist when no issuer is given", async () => {
-  const prod = createApp({ pool, logger, verify: dev.verify, publicConfig: { authMode: "sso", ssoLoginUrl: "https://x" }, runnerUrl: "http://127.0.0.1:1", secrets });
+  const prod = createApp({ pool, logger, verify: dev.verify, publicConfig: { authMode: "sso", ssoLoginUrl: "https://x" }, runnerUrl: "http://127.0.0.1:1", grpcRunnerUrl: "http://127.0.0.1:1", secrets });
   const post = () => request(prod).post("/api/v1/dev/token").send({ email: "dev@example.com" });
   expect((await post()).status).toBe(401);
   const res = await post().set("Authorization", `Bearer ${await dev.issue(asha)}`);
@@ -127,7 +127,7 @@ test("unexpected errors do not leak details", async () => {
     pool: mysql.createPool("mysql://nobody@127.0.0.1:1/none"),
     logger,
     verify: dev.verify,
-    publicConfig: { authMode: "dev" }, runnerUrl: "http://127.0.0.1:1", secrets,
+    publicConfig: { authMode: "dev" }, runnerUrl: "http://127.0.0.1:1", grpcRunnerUrl: "http://127.0.0.1:1", secrets,
   });
   const res = await request(failing).get("/api/v1/me").set("Authorization", `Bearer ${await dev.issue(asha)}`);
   expect(res.status).toBe(500);

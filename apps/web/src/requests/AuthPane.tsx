@@ -1,6 +1,6 @@
 import type { AuthDraft, AuthType } from "./tabs";
 
-export function AuthPane({ auth, onChange }: { auth: AuthDraft; onChange: (auth: AuthDraft) => void }) {
+export function AuthPane({ auth, isGrpc, onChange }: { auth: AuthDraft; isGrpc: boolean; onChange: (auth: AuthDraft) => void }) {
   const field = (label: string, name: "token" | "username" | "password" | "key" | "value", secret = false) => (
     <>
       <label htmlFor={`auth-${name}`}>{label}</label>
@@ -37,11 +37,16 @@ export function AuthPane({ auth, onChange }: { auth: AuthDraft; onChange: (auth:
           <>
             {field("Name", "key")}
             {field("Value", "value", true)}
-            <label htmlFor="auth-in">Add to</label>
-            <select id="auth-in" value={auth.in} onChange={(e) => onChange({ ...auth, in: e.target.value as AuthDraft["in"] })}>
-              <option value="header">Header</option>
-              <option value="query">Query string</option>
-            </select>
+            {/* gRPC has no query string, so there it always goes into the metadata. */}
+            {!isGrpc && (
+              <>
+                <label htmlFor="auth-in">Add to</label>
+                <select id="auth-in" value={auth.in} onChange={(e) => onChange({ ...auth, in: e.target.value as AuthDraft["in"] })}>
+                  <option value="header">Header</option>
+                  <option value="query">Query string</option>
+                </select>
+              </>
+            )}
           </>
         )}
       </div>

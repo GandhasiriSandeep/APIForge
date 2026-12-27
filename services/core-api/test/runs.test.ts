@@ -38,7 +38,7 @@ async function appWithRunner(handler: RequestListener) {
   return app(`http://127.0.0.1:${(runner.address() as AddressInfo).port}`);
 }
 const app = (runnerUrl: string) =>
-  createApp({ pool, logger: pino({ level: "silent" }), verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl, secrets });
+  createApp({ pool, logger: pino({ level: "silent" }), verify: dev.verify, publicConfig: { authMode: "dev" }, runnerUrl, grpcRunnerUrl: "http://127.0.0.1:1", secrets });
 const body = { method: "GET", url: "https://x.test/", headers: [], auth: { type: "bearer", token: "t" }, body: { type: "none" } };
 
 test("sends the composed request to the runner and returns its answer", async () => {
@@ -89,6 +89,7 @@ test("a cancelled run is cancelled at the runner too", async () => {
     arrived.resolve();
     res.on("close", () => closed.resolve());
   });
+  const before = (await request(target).get("/api/v1/history").set("Authorization", `Bearer ${token}`)).body.entries.length;
   const server = target.listen(0);
   const cancel = new AbortController();
   const running = fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/v1/runs`, {
@@ -102,4 +103,6 @@ test("a cancelled run is cancelled at the runner too", async () => {
   await expect(running).rejects.toThrow();
   await closed.promise;
   server.close();
+  // It may have reached its target, so history has to show it.
+  await expect.poll(async () => (await request(target).get("/api/v1/history").set("Authorization", `Bearer ${token}`)).body.entries.length).toBe(before + 1);
 });
